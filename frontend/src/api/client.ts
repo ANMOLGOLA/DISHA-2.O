@@ -63,7 +63,7 @@ const SEEDED_LOCAL_DRIVERS: DriverRecord[] = [
     digilocker_ref_id: 'DIGI-DL-AS01-98412',
     digilocker_rto: 'Kamrup Metro RTO (Guwahati)',
     admin_approval: 'approved',
-    vdo_stream_id: 'd9BDbAB',
+    vdo_stream_id: 'i6Qc95P',
     created_at: new Date().toISOString(),
   },
   {
@@ -78,7 +78,7 @@ const SEEDED_LOCAL_DRIVERS: DriverRecord[] = [
     digilocker_ref_id: 'DIGI-DL-ML05-77219',
     digilocker_rto: 'East Khasi Hills DTO (Shillong)',
     admin_approval: 'approved',
-    vdo_stream_id: 'd9BDbAB',
+    vdo_stream_id: 'i6Qc95P',
     created_at: new Date().toISOString(),
   },
   {
@@ -93,7 +93,7 @@ const SEEDED_LOCAL_DRIVERS: DriverRecord[] = [
     digilocker_ref_id: 'DIGI-DL-TR01-66402',
     digilocker_rto: 'West Tripura DTO (Agartala)',
     admin_approval: 'approved',
-    vdo_stream_id: 'd9BDbAB',
+    vdo_stream_id: 'i6Qc95P',
     created_at: new Date().toISOString(),
   },
 ];
@@ -782,7 +782,7 @@ export const apiClient = {
       digilocker_ref_id: payload.digilocker_ref_id,
       digilocker_rto: payload.digilocker_rto,
       admin_approval: payload.digilocker_verified ? 'approved' : 'pending',
-      vdo_stream_id: 'd9BDbAB',
+      vdo_stream_id: 'i6Qc95P',
       created_at: new Date().toISOString(),
     };
 

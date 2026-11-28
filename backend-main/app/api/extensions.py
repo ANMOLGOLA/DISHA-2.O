@@ -31,7 +31,7 @@ from app.schemas.simulation import SimulateRequest
 
 router = APIRouter(tags=["extensions"])
 
-DEFAULT_VDO_ID = os.getenv("DISHA_VDO_STREAM_ID", "d9BDbAB")
+DEFAULT_VDO_ID = os.getenv("DISHA_VDO_STREAM_ID", "i6Qc95P")
 
 # Driver & MDVR metadata layered on top of backend-main's real Portal 1 vehicle IDs
 MDVR_PROFILES: Dict[str, Dict[str, Any]] = {

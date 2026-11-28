@@ -38,7 +38,7 @@ import { apiClient } from '../api/client';
 import { AdminTruck, DriverRecord } from '../api/types';
 import { TRANSLATIONS } from '../i18n/translations';
 
-const VDO_NINJA_ID = 'd9BDbAB';
+const VDO_NINJA_ID = 'i6Qc95P';
 
 function buildVdoUrl(streamId: string, muted: boolean): string {
   const flags = [
