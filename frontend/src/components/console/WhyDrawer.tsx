@@ -16,7 +16,8 @@ export const WhyDrawer: React.FC = () => {
 
   return (
     <aside
-      className="fixed inset-y-0 right-0 w-full sm:w-[380px] bg-night-900/95 backdrop-blur-xl border-l border-white/15 z-30 shadow-2xl flex flex-col justify-between select-none"
+      className="fixed inset-y-0 right-0 w-full sm:w-[380px] bg-night-900/97 backdrop-blur-xl border-l border-white/15 z-50 shadow-2xl flex flex-col justify-between select-none text-always-white"
+      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
       role="dialog"
       aria-label="Why this risk breakdown drawer"
     >

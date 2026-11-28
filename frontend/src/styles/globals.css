@@ -213,6 +213,27 @@ html.light-theme ::-webkit-scrollbar-thumb {
   background: #2F4BC0;
 }
 
+html,
+body {
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+
+button,
+a,
+select {
+  touch-action: manipulation;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Sarathi AI Voice Cockpit Animations */
 @keyframes sarathiSpinSlow {
   from { transform: rotate(0deg); }

@@ -43,7 +43,9 @@ export const Console: React.FC = () => {
 
   const t = TRANSLATIONS[lang];
   const isLight = theme === 'light';
-  const [plannerOpen, setPlannerOpen] = useState(true);
+  const [plannerOpen, setPlannerOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
 
   useEffect(() => {
     const qOrigin = searchParams.get('origin');
@@ -62,11 +64,11 @@ export const Console: React.FC = () => {
   const isConnected = connectionStatus === 'connected';
 
   return (
-    <div className={`h-screen w-screen flex flex-col overflow-hidden ${isLight ? 'bg-paper-50 text-ink-900' : 'bg-night-950 text-white'}`}>
+    <div className={`h-[100dvh] w-screen flex flex-col overflow-hidden ${isLight ? 'bg-paper-50 text-ink-900' : 'bg-night-950 text-white'}`}>
       <TricolourHairline />
 
       {/* Minimal, Aesthetic Console Header */}
-      <header className="h-16 py-2.5 bg-night-900/95 border-b border-white/10 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 z-30 backdrop-blur-md">
+      <header className="h-14 sm:h-16 py-2 bg-night-900/95 border-b border-white/10 px-3 sm:px-5 flex items-center justify-between gap-2 shrink-0 z-30 backdrop-blur-md">
         <div className="flex items-center gap-3 min-w-0">
           <Link to="/" aria-label="DISHA Home" className="shrink-0">
             <Logo size="sm" />
@@ -107,11 +109,11 @@ export const Console: React.FC = () => {
             <button
               type="button"
               onClick={() => setWhyDrawerOpen(!isWhyDrawerOpen)}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-pill bg-night-950 hover:bg-night-800 text-xs font-medium text-mist-300 border border-white/10 transition-colors"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-pill bg-night-950 hover:bg-night-800 text-[11px] sm:text-xs font-medium text-mist-300 border border-white/10 transition-colors"
               title="Inspect Why this risk?"
             >
               <HelpCircle className="w-3.5 h-3.5 text-saffron-500" />
-              <span>{t.whyRisk}</span>
+              <span className="hidden xs:inline sm:inline">{t.whyRisk}</span>
             </button>
           )}
 
@@ -153,20 +155,20 @@ export const Console: React.FC = () => {
 
       {/* Main Map-First Workspace */}
       <div className="flex-1 flex flex-col lg:flex-row relative overflow-hidden pb-16 sm:pb-0">
-        {/* Clean Collapsible Route Planner */}
-        {plannerOpen && <PlannerPanel />}
+        {/* Clean Collapsible Route Planner (Overlay sheet on mobile, docked sidebar on desktop) */}
+        {plannerOpen && <PlannerPanel onCloseMobile={() => setPlannerOpen(false)} />}
 
         {/* Full-Bleed Map Hero */}
-        <main className="flex-1 relative min-h-[380px] h-full">
-          {/* Minimal Floating Toggle to Expand/Collapse Planner */}
+        <main className="flex-1 relative min-h-0 h-full w-full">
+          {/* Floating Toggle to Expand/Collapse Planner (Works on BOTH Mobile & Desktop) */}
           <button
             type="button"
             onClick={() => setPlannerOpen((o) => !o)}
-            className="hidden lg:inline-flex items-center gap-1.5 absolute top-4 left-4 z-20 px-3 py-2 rounded-card bg-night-900/90 hover:bg-night-800 border border-white/15 text-xs font-medium text-mist-300 backdrop-blur-md shadow-card"
+            className="inline-flex items-center gap-1.5 absolute top-3 left-3 sm:top-4 sm:left-4 z-20 px-3 py-2 rounded-pill bg-night-900/92 hover:bg-night-800 border border-white/15 text-xs font-semibold text-always-white backdrop-blur-md shadow-panel active:scale-95 transition-all"
             title={plannerOpen ? 'Maximize map' : 'Show trip planner'}
           >
             {plannerOpen ? <PanelLeftClose className="w-4 h-4 text-saffron-500" /> : <PanelLeftOpen className="w-4 h-4 text-saffron-500" />}
-            <span>{plannerOpen ? 'Map Focus' : t.consolePlannerTitle}</span>
+            <span>{plannerOpen ? 'Map' : t.consolePlannerTitle}</span>
           </button>
 
           <CorridorMap />

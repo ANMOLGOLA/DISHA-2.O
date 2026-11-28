@@ -117,9 +117,9 @@ export const Hero: React.FC = () => {
           </p>
 
           {/* Just 2 Clean Primary CTAs */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <Link to="/console">
-              <Button size="lg" variant="primary" icon={<ArrowRight className="w-5 h-5 ml-1" />}>
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-1">
+            <Link to="/console" className="w-full sm:w-auto">
+              <Button size="lg" variant="primary" className="w-full sm:w-auto justify-center" icon={<ArrowRight className="w-5 h-5 ml-1" />}>
                 {t.heroOpenMap}
               </Button>
             </Link>
@@ -127,7 +127,7 @@ export const Hero: React.FC = () => {
             <button
               type="button"
               onClick={installApp}
-              className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-card border font-semibold text-sm backdrop-blur-md transition-all ${isLight
+              className={`w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-card border font-semibold text-sm backdrop-blur-md transition-all active:scale-[0.98] ${isLight
                   ? 'bg-white/95 hover:bg-white border-ink-900/15 text-ink-900 shadow-sm'
                   : 'bg-night-900/75 hover:bg-night-800 border-white/20 text-always-white'
                 }`}

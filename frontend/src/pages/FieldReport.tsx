@@ -76,7 +76,7 @@ export default function FieldReport() {
           </button>
         </div>
       ) : (
-        <div className="max-w-lg mx-auto px-4 sm:px-6 py-8 pb-20">
+        <div className="max-w-lg mx-auto px-4 sm:px-6 py-6 sm:py-8 pb-28 sm:pb-16">
           <div className="mb-6">
             <div className="flex items-center gap-2 mb-1">
               <AlertTriangle size={18} className="text-saffron-500" />

@@ -568,106 +568,197 @@ export function VoiceAgentHUD() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#050A18]/95 backdrop-blur-2xl text-always-white overflow-hidden"
+      className="fixed inset-0 h-[100dvh] z-50 flex flex-col bg-[#050A18]/96 backdrop-blur-2xl text-always-white overflow-hidden"
       style={{ backgroundImage: glowBg }}
       role="dialog"
       aria-modal="true"
       aria-label="Sarathi AI Voice Co-Pilot"
     >
       {/* Top Glass Cockpit Bar */}
-      <header className="shrink-0 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-7 py-3.5 border-b border-white/10 bg-white/[0.03]">
-        <div className="flex items-center gap-2.5">
-          <span className="w-8 h-8 rounded-full bg-gradient-to-br from-saffron-500 to-chakra-500 flex items-center justify-center shadow-lg">
-            <Sparkles className="w-4 h-4 text-always-white" />
-          </span>
-          <div>
-            <div className="flex items-center gap-1.5 leading-none">
-              <span className="font-display font-extrabold text-base tracking-tight">SARATHI</span>
-              <span className="font-devanagari text-saffron-500 text-sm font-semibold">सारथी AI</span>
-            </div>
-            <span className="text-[10px] font-mono uppercase tracking-widest text-mist-300">
-              NH-6 Live Highway Co-Pilot
+      <header className="shrink-0 border-b border-white/10 bg-white/[0.03] px-3.5 sm:px-7 py-2.5 sm:py-3.5 space-y-2 sm:space-y-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-gradient-to-br from-saffron-500 to-chakra-500 flex items-center justify-center shadow-lg shrink-0">
+              <Sparkles className="w-4 h-4 text-always-white" />
             </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 leading-none">
+                <span className="font-display font-extrabold text-sm sm:text-base tracking-tight">SARATHI</span>
+                <span className="font-devanagari text-saffron-500 text-xs sm:text-sm font-semibold">सारथी AI</span>
+              </div>
+              <span className="text-[10px] font-mono uppercase tracking-widest text-mist-300 block truncate">
+                Gemini · NH-6 Co-Pilot
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Desktop Inline 5-Language Pills */}
+            <div className="hidden md:flex items-center gap-1 p-1 rounded-pill bg-white/[0.06] border border-white/10">
+              {LANGUAGES.map((l) => (
+                <button
+                  key={l.code}
+                  type="button"
+                  onClick={() => setLang(l.code)}
+                  className={`px-2.5 py-1 rounded-pill text-[11px] font-bold transition-all ${
+                    lang === l.code
+                      ? 'bg-saffron-500 text-always-white shadow-sm'
+                      : 'text-always-white/75 hover:text-always-white hover:bg-white/10'
+                  }`}
+                >
+                  {l.native}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (!voiceMuted) stopSpeaking();
+                setVoiceMuted((m) => !m);
+              }}
+              className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors ${
+                voiceMuted
+                  ? 'border-risk-blocked/40 bg-risk-blocked/15 text-risk-blocked'
+                  : 'border-white/15 bg-white/5 text-always-white hover:bg-white/15'
+              }`}
+              title={voiceMuted ? 'Unmute Voice Output' : 'Mute Voice Output'}
+              aria-label={voiceMuted ? 'Unmute voice' : 'Mute voice'}
+            >
+              {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                stopAllAudio();
+                setMessages([
+                  {
+                    id: 'welcome',
+                    role: 'sarathi',
+                    text: GREETINGS[lang],
+                    tag: 'SARATHI READY',
+                    speedKmh: liveSpeed,
+                    rainMm: liveRain,
+                    time: 'NOW',
+                  },
+                ]);
+              }}
+              className="w-9 h-9 rounded-full flex items-center justify-center border border-white/15 bg-white/5 hover:bg-white/15 text-mist-300 hover:text-always-white transition-colors"
+              title="Reset conversation"
+              aria-label="Reset conversation"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                stopAllAudio();
+                setVoiceAgentOpen(false);
+              }}
+              className="w-9 h-9 rounded-full flex items-center justify-center border border-white/15 bg-white/5 hover:bg-risk-blocked/25 hover:border-risk-blocked/50 text-always-white transition-colors"
+              aria-label="Close Sarathi"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
         </div>
 
-        {/* 5-Language Instant Pills + Audio Controls */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <div className="flex items-center gap-1 p-1 rounded-pill bg-white/[0.06] border border-white/10">
-            {LANGUAGES.map((l) => (
-              <button
-                key={l.code}
-                type="button"
-                onClick={() => setLang(l.code)}
-                className={`px-2.5 py-1 rounded-pill text-[11px] font-bold transition-all ${
-                  lang === l.code
-                    ? 'bg-saffron-500 text-always-white shadow-sm'
-                    : 'text-always-white/75 hover:text-always-white hover:bg-white/10'
-                }`}
-              >
-                {l.native}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (!voiceMuted) stopSpeaking();
-              setVoiceMuted((m) => !m);
-            }}
-            className={`w-9 h-9 rounded-full flex items-center justify-center border transition-colors ${
-              voiceMuted
-                ? 'border-risk-blocked/40 bg-risk-blocked/15 text-risk-blocked'
-                : 'border-white/15 bg-white/5 text-always-white hover:bg-white/15'
-            }`}
-            title={voiceMuted ? 'Unmute Voice Output' : 'Mute Voice Output'}
-            aria-label={voiceMuted ? 'Unmute voice' : 'Mute voice'}
-          >
-            {voiceMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              stopAllAudio();
-              setMessages([
-                {
-                  id: 'welcome',
-                  role: 'sarathi',
-                  text: GREETINGS[lang],
-                  tag: 'SARATHI READY',
-                  speedKmh: liveSpeed,
-                  rainMm: liveRain,
-                  time: 'NOW',
-                },
-              ]);
-            }}
-            className="w-9 h-9 rounded-full flex items-center justify-center border border-white/15 bg-white/5 hover:bg-white/15 text-mist-300 hover:text-always-white transition-colors"
-            title="Reset conversation"
-            aria-label="Reset conversation"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              stopAllAudio();
-              setVoiceAgentOpen(false);
-            }}
-            className="w-9 h-9 rounded-full flex items-center justify-center border border-white/15 bg-white/5 hover:bg-risk-blocked/25 hover:border-risk-blocked/50 text-always-white transition-colors"
-            aria-label="Close Sarathi"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        {/* Mobile/Tablet Single-Line Scrollable 5-Language Strip */}
+        <div className="flex md:hidden items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              onClick={() => setLang(l.code)}
+              className={`shrink-0 px-3 py-1 rounded-pill text-xs font-bold transition-all ${
+                lang === l.code
+                  ? 'bg-saffron-500 text-always-white shadow-sm'
+                  : 'bg-white/[0.07] text-always-white/75'
+              }`}
+            >
+              {l.native}
+            </button>
+          ))}
         </div>
       </header>
 
       {/* Main Responsive Split Cockpit */}
-      <div className="flex-1 min-h-0 max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 p-4 sm:p-6 overflow-hidden">
-        {/* LEFT STAGE: Living Reactive Sarathi Core Orb */}
-        <section className="lg:col-span-5 flex flex-col items-center justify-center relative rounded-[28px] border border-white/10 bg-white/[0.03] p-5 sm:p-7 overflow-hidden shrink-0">
+      <div className="flex-1 min-h-0 max-w-6xl w-full mx-auto flex flex-col lg:grid lg:grid-cols-12 gap-3 sm:gap-5 p-3 sm:p-5 overflow-hidden">
+        {/* MOBILE COMPACT ORB HEADER (< lg): leaves 75%+ screen for live chat & actions */}
+        <section className="lg:hidden shrink-0 rounded-[22px] border border-white/12 bg-white/[0.04] px-3.5 py-3 flex items-center gap-3.5">
+          <button
+            type="button"
+            onClick={handleMicToggle}
+            style={{ transform: `scale(${orbScale})` }}
+            className={`relative shrink-0 w-16 h-16 rounded-full flex items-center justify-center transition-all duration-200 active:scale-95 ${
+              isListening
+                ? 'bg-gradient-to-br from-saffron-500 via-amber-500 to-orange-600 shadow-[0_0_32px_rgba(255,153,51,0.7)]'
+                : isThinking
+                  ? 'bg-gradient-to-br from-chakra-500 via-sky-500 to-indigo-700 shadow-[0_0_28px_rgba(56,189,248,0.6)]'
+                  : isSpeaking
+                    ? 'bg-gradient-to-br from-risk-low via-emerald-500 to-teal-700 shadow-[0_0_32px_rgba(43,182,115,0.65)]'
+                    : 'bg-gradient-to-br from-night-800 via-[#132559] to-[#0B1535] border-2 border-saffron-500/70'
+            }`}
+            aria-label={isListening ? 'Stop listening' : 'Tap to speak to Sarathi'}
+          >
+            {(isListening || isSpeaking) && (
+              <span className="absolute inset-0 rounded-full border-2 border-always-white/40 animate-ping" style={{ animationDuration: '1.6s' }} />
+            )}
+            {isSpeaking ? (
+              <Waves className="w-7 h-7 text-always-white animate-pulse" />
+            ) : (
+              <Mic className={`w-7 h-7 ${isListening ? 'text-always-white animate-bounce' : 'text-saffron-500'}`} />
+            )}
+          </button>
+
+          <div className="flex-1 min-w-0 space-y-1">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2 h-2 rounded-full shrink-0 ${
+                  isListening
+                    ? 'bg-saffron-500 animate-ping'
+                    : isThinking
+                      ? 'bg-sky-400 animate-pulse'
+                      : isSpeaking
+                        ? 'bg-risk-low animate-pulse'
+                        : 'bg-chakra-500'
+                }`}
+              />
+              <span className="font-mono text-[11px] font-bold uppercase tracking-wider truncate">
+                {isListening
+                  ? t.voiceListening
+                  : isThinking
+                    ? 'Analyzing NH-6…'
+                    : isSpeaking
+                      ? t.voiceSpeaking
+                      : 'Tap Orb to Speak'}
+              </span>
+            </div>
+
+            {interimText ? (
+              <p className="text-xs font-semibold text-saffron-500 truncate">“{interimText}”</p>
+            ) : micError ? (
+              <p className="text-[11px] text-risk-high leading-snug line-clamp-2">{micError}</p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] font-mono">
+                <span className="px-2 py-0.5 rounded-pill bg-black/30 border border-white/10 text-saffron-500">
+                  {liveSpeed} km/h
+                </span>
+                <span className="px-2 py-0.5 rounded-pill bg-black/30 border border-white/10 text-sky-300">
+                  {liveRain} mm/h
+                </span>
+                <span className={`px-2 py-0.5 rounded-pill bg-black/30 border border-white/10 font-bold ${rerouteActive ? 'text-risk-high' : 'text-risk-low'}`}>
+                  {rerouteActive ? 'BYPASS' : 'CLEAR'}
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* DESKTOP LEFT STAGE: Full 28-Bar Living Reactive Sarathi Core Orb (lg+) */}
+        <section className="hidden lg:flex lg:col-span-5 flex-col items-center justify-center relative rounded-[28px] border border-white/10 bg-white/[0.03] p-6 overflow-hidden">
           {/* Status Pill */}
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill border border-white/12 bg-black/30 text-[11px] font-mono uppercase tracking-wider mb-5">
             <span
@@ -836,7 +927,7 @@ export function VoiceAgentHUD() {
         </section>
 
         {/* RIGHT STAGE: Multi-Turn Conversation + Voice Actions + Input */}
-        <section className="lg:col-span-7 flex flex-col min-h-0 rounded-[28px] border border-white/10 bg-white/[0.03] overflow-hidden">
+        <section className="flex-1 lg:col-span-7 flex flex-col min-h-0 rounded-[24px] sm:rounded-[28px] border border-white/10 bg-white/[0.03] overflow-hidden">
           {/* Scrollable Chat Transcript */}
           <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3.5">
             {messages.map((m) => (
@@ -928,10 +1019,11 @@ export function VoiceAgentHUD() {
             </div>
           </div>
 
-          {/* Sleek Hybrid Voice + Text Input Bar */}
+          {/* Sleek Hybrid Voice + Text Input Bar (iOS safe-area & no-zoom 16px) */}
           <form
             onSubmit={handleSubmitText}
-            className="shrink-0 flex items-center gap-2 p-3 sm:p-3.5 border-t border-white/10 bg-black/35"
+            className="shrink-0 flex items-center gap-2 p-2.5 sm:p-3.5 border-t border-white/10 bg-black/40"
+            style={{ paddingBottom: 'max(0.65rem, env(safe-area-inset-bottom, 0px))' }}
           >
             <button
               type="button"
@@ -951,7 +1043,7 @@ export function VoiceAgentHUD() {
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
               placeholder={INPUT_PLACEHOLDERS[lang]}
-              className="flex-1 min-w-0 bg-white/[0.07] border border-white/15 focus:border-saffron-500 rounded-pill px-4 py-2.5 text-sm text-always-white placeholder:text-mist-300/60 focus:outline-none transition-colors"
+              className="flex-1 min-w-0 bg-white/[0.07] border border-white/15 focus:border-saffron-500 rounded-pill px-4 py-2.5 text-base sm:text-sm text-always-white placeholder:text-mist-300/60 focus:outline-none transition-colors"
             />
 
             <button

@@ -54,12 +54,12 @@ export const DispatcherChat: React.FC = () => {
 
   return (
     <>
-      {/* Floating Action Button (bottom-right) */}
+      {/* Floating Action Button (cleanly clears MobileBottomNav & SimulatorDock) */}
       {!isChatOpen && (
         <button
           type="button"
           onClick={() => setChatOpen(true)}
-          className="fixed bottom-6 right-6 z-30 p-3.5 rounded-full bg-chakra-500 hover:bg-chakra-600 text-white shadow-panel border border-white/20 transition-all duration-150 active:scale-95 flex items-center gap-2 font-mono text-xs font-bold"
+          className="fixed bottom-[82px] right-3 sm:bottom-6 sm:right-6 z-30 p-3 sm:p-3.5 rounded-full bg-chakra-500 hover:bg-chakra-600 text-always-white shadow-panel border border-white/20 transition-all duration-150 active:scale-95 flex items-center gap-2 font-mono text-xs font-bold"
           aria-label="Open AI Dispatcher Assistant"
         >
           <MessageSquare className="w-5 h-5" />
@@ -67,9 +67,9 @@ export const DispatcherChat: React.FC = () => {
         </button>
       )}
 
-      {/* Compact Drawer */}
+      {/* Mobile-Safe Responsive Drawer */}
       {isChatOpen && (
-        <div className="fixed bottom-6 right-6 z-40 w-full sm:w-[380px] h-[500px] rounded-panel bg-night-900/95 border border-white/20 shadow-2xl backdrop-blur-xl flex flex-col justify-between overflow-hidden select-none animate-slideInRight">
+        <div className="fixed inset-x-3 bottom-20 top-16 sm:inset-auto sm:bottom-6 sm:right-6 z-50 sm:w-[380px] sm:h-[520px] rounded-[22px] bg-night-900/97 border border-white/20 shadow-2xl backdrop-blur-xl flex flex-col justify-between overflow-hidden select-none text-always-white">
           {/* Header */}
           <div className="p-4 border-b border-white/10 flex items-center justify-between bg-night-950/60">
             <div className="flex items-center gap-2">

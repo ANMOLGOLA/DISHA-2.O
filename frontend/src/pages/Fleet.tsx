@@ -105,9 +105,62 @@ export default function Fleet() {
         </div>
       </div>
 
-      {/* Responsive Table */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        <div className={`rounded-panel border overflow-x-auto ${isDark ? 'border-white/10 bg-night-900' : 'border-ink-900/10 bg-white'}`}>
+      {/* Native Mobile Vehicle Cards (md:hidden) + Desktop Table (hidden md:block) */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6">
+        {/* Mobile Cards */}
+        <div className="grid gap-3 md:hidden">
+          {vehicles.map((v) => {
+            const cfg = STATUS_CONFIG[v.status as VehicleStatus] ?? STATUS_CONFIG['On Route'];
+            const StatusIcon = cfg.icon;
+            const riskLevel: 'Low' | 'High' | 'Blocked' =
+              v.status === 'Rerouted' ? 'High' : v.at_risk ? 'Blocked' : 'Low';
+            const riskMeta = getRiskMeta(riskLevel);
+            const pct = v.total_km > 0 ? Math.min(100, Math.round((v.current_km / v.total_km) * 100)) : 100;
+            return (
+              <div
+                key={v.id}
+                className={`rounded-[18px] border p-4 space-y-3 ${
+                  isDark ? 'border-white/10 bg-night-900' : 'border-ink-900/10 bg-white shadow-sm'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-mono font-bold text-sm">{v.name}</p>
+                    <p className="text-xs text-mist-300 flex items-center gap-1 mt-0.5">
+                      <MapPin size={12} className="text-saffron-500 shrink-0" />
+                      <span>{v.origin} → {v.destination}</span>
+                    </p>
+                  </div>
+                  <span
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-pill text-[11px] font-mono font-bold uppercase shrink-0"
+                    style={{ color: riskMeta.color, backgroundColor: `${riskMeta.color}20` }}
+                  >
+                    <RiskIcon level={riskLevel} />
+                    {riskMeta.label}
+                  </span>
+                </div>
+
+                <div>
+                  <div className={`w-full h-2 rounded-full mb-1.5 ${isDark ? 'bg-night-800' : 'bg-ink-900/10'}`}>
+                    <div className="h-full rounded-full bg-chakra-500" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className={`inline-flex items-center gap-1 font-semibold ${cfg.color}`}>
+                      <StatusIcon size={13} />
+                      {cfg.label}
+                    </span>
+                    <span className="text-mist-300 tabular-nums">
+                      {v.eta_min > 0 ? `${Math.floor(v.eta_min / 60)}h ${v.eta_min % 60}m` : 'Arrived'} · {pct}%
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Desktop Table */}
+        <div className={`hidden md:block rounded-panel border overflow-x-auto ${isDark ? 'border-white/10 bg-night-900' : 'border-ink-900/10 bg-white'}`}>
           <div className="min-w-[760px]">
             <div className={`grid grid-cols-[1.8fr_1.6fr_1fr_1fr_1.3fr_1.2fr] text-xs font-mono uppercase tracking-wider px-5 py-3 border-b ${isDark ? 'text-mist-300 border-white/10' : 'text-ink-900/60 border-ink-900/10'}`}>
               <span>{t.fleetColVehicle}</span>
@@ -175,7 +228,7 @@ export default function Fleet() {
       </div>
 
       {/* Live Backend Event Feed */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-14">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-28 sm:pb-14">
         <h2 className="font-display font-bold text-lg mb-4">Live Corridor Event Feed</h2>
         <div className="grid gap-3">
           {events.map((evt) => {

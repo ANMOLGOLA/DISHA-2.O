@@ -160,14 +160,14 @@ export async function startMicLevelMonitor(
   onLevel: (level: number) => void
 ): Promise<() => void> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-    return () => {};
+    return () => { };
   }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) {
       stream.getTracks().forEach((t) => t.stop());
-      return () => {};
+      return () => { };
     }
     const ctx = new AudioCtx();
     const src = ctx.createMediaStreamSource(stream);
@@ -194,10 +194,10 @@ export async function startMicLevelMonitor(
       stopped = true;
       cancelAnimationFrame(rafId);
       stream.getTracks().forEach((t) => t.stop());
-      ctx.close().catch(() => {});
+      ctx.close().catch(() => { });
       onLevel(0);
     };
   } catch {
-    return () => {};
+    return () => { };
   }
 }

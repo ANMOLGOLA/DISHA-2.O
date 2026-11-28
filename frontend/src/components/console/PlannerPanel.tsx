@@ -2,12 +2,12 @@ import React, { useState } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { RouteCard } from './RouteCard';
 import { Skeleton } from '../ui/Skeleton';
-import { Navigation2, MapPin, Volume2, ShieldCheck } from 'lucide-react';
+import { Navigation2, MapPin, Volume2, ShieldCheck, X } from 'lucide-react';
 import { RouteMode } from '../../api/types';
 import { TRANSLATIONS } from '../../i18n/translations';
 import { speakText } from '../../utils/speech';
 
-export const PlannerPanel: React.FC = () => {
+export const PlannerPanel: React.FC<{ onCloseMobile?: () => void }> = ({ onCloseMobile }) => {
   const {
     places,
     originId,
@@ -49,22 +49,34 @@ export const PlannerPanel: React.FC = () => {
 
   return (
     <aside
-      className={`w-full lg:w-[350px] border-r flex flex-col max-h-[44vh] lg:max-h-full lg:h-full z-20 shadow-panel select-none overflow-y-auto backdrop-blur-xl ${
-        isLight ? 'bg-white/95 border-ink-900/12' : 'bg-night-900/90 border-white/10'
+      className={`absolute lg:static inset-x-0 top-0 w-full lg:w-[350px] border-b lg:border-b-0 lg:border-r flex flex-col max-h-[72%] lg:max-h-full lg:h-full z-30 lg:z-20 shadow-2xl lg:shadow-panel select-none overflow-y-auto backdrop-blur-xl rounded-b-[22px] lg:rounded-none ${
+        isLight ? 'bg-white/97 border-ink-900/15' : 'bg-night-900/96 border-white/12'
       }`}
     >
       {/* Clean Header & Waypoint Pickers */}
-      <div className="p-4 border-b border-white/10 space-y-3.5">
+      <div className="p-3.5 sm:p-4 border-b border-white/10 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <span className="font-display font-bold text-sm">{t.consolePlannerTitle}</span>
-          <button
-            type="button"
-            onClick={handleReadRoute}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-saffron-500/15 hover:bg-saffron-500/25 text-saffron-500 text-xs font-semibold transition-colors"
-          >
-            <Volume2 className={`w-3.5 h-3.5 ${speaking ? 'animate-pulse' : ''}`} />
-            <span>{speaking ? t.speakingNow : t.readRouteAloud}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleReadRoute}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-pill bg-saffron-500/15 hover:bg-saffron-500/25 text-saffron-500 text-xs font-semibold transition-colors"
+            >
+              <Volume2 className={`w-3.5 h-3.5 ${speaking ? 'animate-pulse' : ''}`} />
+              <span>{speaking ? t.speakingNow : t.readRouteAloud}</span>
+            </button>
+            {onCloseMobile && (
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                className="lg:hidden w-8 h-8 rounded-full flex items-center justify-center bg-white/10 hover:bg-white/20 text-mist-300"
+                aria-label="Close planner"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Origin & Destination */}

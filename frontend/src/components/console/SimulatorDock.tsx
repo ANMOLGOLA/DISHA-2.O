@@ -42,10 +42,10 @@ export const SimulatorDock: React.FC = () => {
     : 'bg-night-950/90 hover:bg-night-800 text-always-white border-white/12';
 
   return (
-    <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 select-none max-w-[96%]">
+    <div className="absolute bottom-3 left-3 right-16 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 z-20 select-none sm:max-w-[96%]">
       <div
-        className={`px-2.5 py-2 rounded-pill border shadow-2xl backdrop-blur-xl flex items-center gap-1.5 sm:gap-2 ${
-          isLight ? 'bg-white/95 border-ink-900/15' : 'bg-night-900/90 border-white/15'
+        className={`px-2 py-1.5 sm:px-2.5 sm:py-2 rounded-pill border shadow-2xl backdrop-blur-xl flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar ${
+          isLight ? 'bg-white/95 border-ink-900/15' : 'bg-night-900/92 border-white/15'
         }`}
       >
         <button
