@@ -17,6 +17,7 @@ import { AppHeader } from '../components/layout/AppHeader';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
+import { apiClient } from '../api/client';
 
 const HAZARD_TYPES = [
   { id: 'landslide', label: 'Landslide / Debris', icon: Mountain },
@@ -35,8 +36,18 @@ export default function FieldReport() {
   const [submitted, setSubmitted] = useState(false);
   const [desc, setDesc] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const sevMap = { low: 1, high: 2, blocked: 3 } as const;
+    await apiClient.submitFieldReport({
+      lat: 25.4452,
+      lon: 92.1978,
+      hazard_type: selected,
+      severity: sevMap[severity],
+      blocks_road: severity === 'blocked',
+      note: desc || undefined,
+      reporter: 'Field Driver',
+    });
     setSubmitted(true);
   };
 

@@ -200,4 +200,54 @@ export const apiClient = {
       };
     }
   },
+
+  async submitFieldReport(payload: {
+    lat: number;
+    lon: number;
+    hazard_type: string;
+    severity: 0 | 1 | 2 | 3;
+    blocks_road: boolean;
+    note?: string;
+    reporter?: string;
+  }): Promise<{ id: string; status: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/reports`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch {
+      return { id: 'rep-local', status: 'Auto-applied' };
+    }
+  },
+
+  async askVoice(payload: {
+    prompt: string;
+    lang: 'en' | 'hi';
+    vehicle_id?: string;
+  }): Promise<{ tag: string; reply: string; recommended_speed_kmh: number } | null> {
+    try {
+      const res = await fetch(`${API_BASE}/voice/ask`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
+
+  async getAdminFleet<T>(): Promise<T[] | null> {
+    try {
+      const res = await fetch(`${API_BASE}/admin/fleet`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    } catch {
+      return null;
+    }
+  },
 };

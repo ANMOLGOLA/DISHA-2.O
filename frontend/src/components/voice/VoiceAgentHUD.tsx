@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X, Mic, Volume2, Globe, Radio, ShieldAlert } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { apiClient } from '../../api/client';
 
 interface VoiceCommand {
   id: string;
@@ -75,6 +76,7 @@ export function VoiceAgentHUD() {
   const { isVoiceAgentOpen, voiceStatus, setVoiceAgentOpen, setVoiceStatus } = useAppStore();
   const [lang, setLang] = useState<'en' | 'hi'>('en');
   const [activeCmd, setActiveCmd] = useState<VoiceCommand>(VOICE_COMMANDS[0]);
+  const [liveReply, setLiveReply] = useState<{ tag: string; reply: string } | null>(null);
   const [transcript, setTranscript] = useState<string>('');
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -120,10 +122,17 @@ export function VoiceAgentHUD() {
 
   if (!isVoiceAgentOpen) return null;
 
-  const triggerCommand = (cmd: VoiceCommand) => {
+  const triggerCommand = async (cmd: VoiceCommand) => {
     setActiveCmd(cmd);
-    setTranscript(lang === 'en' ? cmd.labelEn : cmd.labelHi);
+    const spoken = lang === 'en' ? cmd.labelEn : cmd.labelHi;
+    setTranscript(spoken);
     setVoiceStatus('listening');
+    const backendRes = await apiClient.askVoice({ prompt: spoken, lang });
+    if (backendRes) {
+      setLiveReply({ tag: backendRes.tag, reply: backendRes.reply });
+    } else {
+      setLiveReply(null);
+    }
   };
 
   return (
@@ -219,12 +228,14 @@ export function VoiceAgentHUD() {
         <div className="flex items-center justify-between gap-2 mb-2">
           <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-saffron-500">
             <ShieldAlert className="w-3.5 h-3.5" />
-            {activeCmd.tag}
+            {liveReply?.tag ?? activeCmd.tag}
           </span>
-          <span className="font-mono text-[10px] text-always-white/50">NH-06 · SARATHI v1 UI</span>
+          <span className="font-mono text-[10px] text-always-white/50">
+            {liveReply ? 'SARATHI LIVE API' : 'NH-06 · SARATHI v1'}
+          </span>
         </div>
         <p className="font-sans text-sm sm:text-base text-always-white leading-relaxed">
-          {lang === 'en' ? activeCmd.replyEn : activeCmd.replyHi}
+          {liveReply?.reply ?? (lang === 'en' ? activeCmd.replyEn : activeCmd.replyHi)}
         </p>
       </div>
 
