@@ -139,10 +139,16 @@ class AgentAskOut(BaseModel):
 VoiceLang = Literal["en", "hi", "as", "bn", "ne"]
 
 
+class VoiceHistoryItem(BaseModel):
+    role: Literal["user", "model", "sarathi"] = "user"
+    text: str
+
+
 class VoiceAskIn(BaseModel):
     prompt: str
     lang: VoiceLang = "en"
     vehicle_id: Optional[str] = "veh-nh6-01"
+    history: List[VoiceHistoryItem] = Field(default_factory=list)
 
 
 class VoiceActionOut(BaseModel):
@@ -611,9 +617,34 @@ async def ask_sarathi_voice(payload: VoiceAskIn, request: Request) -> VoiceAskOu
             target="/console",
         )
 
+    from app.api.gemini_sarathi import ask_gemini_sarathi
+
+    blocked_summary = (
+        ", ".join(f.properties.name for f in blocked[:3])
+        if blocked
+        else "None (all 220 NH-6 subsegments open)"
+    )
+    telemetry_context = (
+        f"- Mode: {mode}\n"
+        f"- Route evaluated: {origin.title()} -> {destination.title()} via {route_name} ({dist_km} km, ETA {hrs}h {mins}m)\n"
+        f"- Blocked subsegments: {blocked_summary}\n"
+        f"- Peak rainfall: {rain_mm} mm/h near {max_seg.properties.name}\n"
+        f"- Recommended safe hill speed: {speed} km/h\n"
+        f"- Safe laybys: Nongpoh Highway Layby (diesel, meals, first aid), Umiam Junction\n"
+        f"- Emergency helplines: 112 (Emergency), 1033 (NHAI Highway Patrol)"
+    )
+    ai_reply = await ask_gemini_sarathi(
+        prompt=payload.prompt,
+        lang=lang,
+        history=[{"role": h.role, "text": h.text} for h in payload.history],
+        telemetry_context=telemetry_context,
+    )
+    final_reply = ai_reply if ai_reply else replies.get(lang, replies["en"])
+    final_tag = f"{tag} · GEMINI AI" if ai_reply else tag
+
     return VoiceAskOut(
-        tag=tag,
-        reply=replies.get(lang, replies["en"]),
+        tag=final_tag,
+        reply=final_reply,
         lang=lang,
         recommended_speed_kmh=speed,
         reroute_active=bool(blocked),

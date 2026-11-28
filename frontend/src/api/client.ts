@@ -724,6 +724,7 @@ export const apiClient = {
     prompt: string;
     lang: 'en' | 'hi' | 'as' | 'bn' | 'ne';
     vehicle_id?: string;
+    history?: Array<{ role: 'user' | 'sarathi'; text: string }>;
   }): Promise<{
     tag: string;
     reply: string;

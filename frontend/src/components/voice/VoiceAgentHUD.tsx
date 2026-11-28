@@ -376,12 +376,18 @@ export function VoiceAgentHUD() {
         setLang(switchedLang);
       }
 
+      const recentHistory = messages
+        .filter((m) => m.id !== 'welcome')
+        .slice(-8)
+        .map((m) => ({ role: m.role, text: m.text }));
+
       setIsThinking(true);
       setVoiceStatus('speaking');
 
       const liveRes = await apiClient.askVoice({
         prompt: cleaned,
         lang: effectiveLang,
+        history: recentHistory,
       });
 
       const resolved = liveRes
@@ -424,7 +430,7 @@ export function VoiceAgentHUD() {
         });
       }
     },
-    [lang, setLang, setVoiceStatus, voiceMuted]
+    [lang, messages, setLang, setVoiceStatus, voiceMuted]
   );
 
   const handleMicToggle = async () => {
