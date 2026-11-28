@@ -21,6 +21,8 @@ export const Console: React.FC = () => {
   const [searchParams] = useSearchParams();
   const {
     fetchInitialData,
+    connectWebSocket,
+    disconnectWebSocket,
     connectionStatus,
     isPresentationMode,
     togglePresentationMode,
@@ -38,7 +40,9 @@ export const Console: React.FC = () => {
 
   useEffect(() => {
     fetchInitialData();
-  }, [fetchInitialData]);
+    connectWebSocket();
+    return () => disconnectWebSocket();
+  }, [fetchInitialData, connectWebSocket, disconnectWebSocket]);
 
   // Check query param ?demo=true
   useEffect(() => {

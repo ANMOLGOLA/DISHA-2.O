@@ -23,6 +23,8 @@ import { AppHeader } from '../components/layout/AppHeader';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
+import { apiClient } from '../api/client';
+import { WeatherStop } from '../api/types';
 
 const WEATHER_STOPS = [
   { place: 'Guwahati', elev: '55m', temp: 31, cond: 'Partly Cloudy', rain: '4', wind: '12', vis: '8 km', status: 'low' as const, icon: CloudSun },
@@ -55,11 +57,36 @@ export default function DriverHUD() {
   const { theme, isVoiceAgentOpen, setVoiceAgentOpen } = useAppStore();
   const isDark = theme === 'dark';
   const [now, setNow] = useState(new Date());
+  const [liveWeather, setLiveWeather] = useState<WeatherStop[] | null>(null);
 
   useEffect(() => {
     const t = setInterval(() => setNow(new Date()), 1000);
+    apiClient.getWeather().then((res) => {
+      if (res && res.length > 0) setLiveWeather(res);
+    });
     return () => clearInterval(t);
   }, []);
+
+  const displayedWeather = liveWeather
+    ? liveWeather.map((w) => ({
+        place: w.place,
+        elev: w.elev,
+        temp: w.temp,
+        cond: w.cond,
+        rain: String(w.rain_mm),
+        wind: String(w.wind_kmh),
+        vis: w.vis,
+        status: w.status,
+        icon:
+          w.status === 'blocked'
+            ? AlertTriangle
+            : w.rain_mm >= 10
+              ? CloudRain
+              : w.rain_mm > 0.5
+                ? Cloud
+                : CloudSun,
+      }))
+    : WEATHER_STOPS;
 
   const timeStr = now.toLocaleTimeString('en-IN', {
     hour: '2-digit',
@@ -193,8 +220,8 @@ export default function DriverHUD() {
           </div>
 
           <div className="space-y-3">
-            <h2 className="font-display font-bold text-lg">Corridor Weather & Surface Forecast</h2>
-            {WEATHER_STOPS.map((stop, i) => {
+            <h2 className="font-display font-bold text-lg">Corridor Weather &amp; Surface Forecast</h2>
+            {displayedWeather.map((stop, i) => {
               const Icon = stop.icon;
               return (
                 <div

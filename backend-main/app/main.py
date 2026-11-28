@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.corridor import router as corridor_router
 from app.api.events import router as events_router
+from app.api.extensions import router as extensions_router
 from app.api.fleet import router as fleet_router
 from app.api.health import router as health_router
 from app.api.routing import router as routing_router
@@ -97,6 +98,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     application.include_router(simulation_router)
     application.include_router(fleet_router)
     application.include_router(events_router)
+    application.include_router(extensions_router)
 
     return application
 

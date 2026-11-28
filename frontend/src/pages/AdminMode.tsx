@@ -25,24 +25,7 @@ import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
 import { apiClient } from '../api/client';
-
-interface AdminTruck {
-  id: string;
-  reg: string;
-  driver: string;
-  cargo: string;
-  corridor: string;
-  status: 'Moving' | 'Rerouted' | 'Alert' | 'Holding';
-  speedKmh: number;
-  lat: number;
-  lng: number;
-  dmsStatus: 'Attentive' | 'Drowsiness Watch' | 'Clear';
-  adasStatus: 'Lane Locked' | 'Slippery Road' | 'Bypass Active';
-  cargoTemp: string;
-  signal: string;
-  mdvrChannels: number;
-  vdoStreamId: string;
-}
+import { AdminTruck } from '../api/types';
 
 const VDO_NINJA_ID = 'd9BDbAB';
 
@@ -191,7 +174,7 @@ export default function AdminMode() {
   useEffect(() => {
     let mounted = true;
     const syncFleet = async () => {
-      const live = await apiClient.getAdminFleet<AdminTruck>();
+      const live = await apiClient.getAdminFleet();
       if (mounted && live && live.length > 0) {
         setTrucks(live);
         setSelectedTruck((prev) => live.find((t) => t.id === prev.id) ?? live[0]);
@@ -250,9 +233,13 @@ export default function AdminMode() {
 
           <div className="flex flex-wrap gap-2.5">
             {[
-              { label: 'Active Fleet', val: '5 / 5 GPS', tone: 'text-risk-low' },
-              { label: 'AI MDVR Online', val: '5 Cameras', tone: 'text-chakra-500' },
-              { label: 'Active Alerts', val: '1 DMS · 1 Bypass', tone: 'text-risk-high' },
+              { label: 'Active Fleet', val: `${trucks.length} / ${trucks.length} GPS`, tone: 'text-risk-low' },
+              { label: 'AI MDVR Online', val: `${trucks.length} Cameras`, tone: 'text-chakra-500' },
+              {
+                label: 'Active Status',
+                val: `${trucks.filter((t) => t.status === 'Rerouted').length} Rerouted · ${trucks.filter((t) => t.status === 'Alert').length} Alert`,
+                tone: 'text-risk-high',
+              },
             ].map((kpi) => (
               <div
                 key={kpi.label}
@@ -272,12 +259,25 @@ export default function AdminMode() {
       <div className="max-w-[1440px] w-full mx-auto flex-1 grid grid-cols-1 xl:grid-cols-12 gap-5 p-4 sm:p-6">
         {/* Left: Live Fleet Roster (4 cols) */}
         <div className="xl:col-span-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <h2 className="font-display font-bold text-base flex items-center gap-2">
               <Truck className="w-4 h-4 text-saffron-500" />
-              <span>Live Tracked Trucks</span>
+              <span>Live Tracked Trucks ({trucks.length})</span>
             </h2>
-            <span className="font-mono text-xs text-mist-300">Click Live View for MDVR</span>
+            <button
+              type="button"
+              onClick={async () => {
+                await apiClient.stepFleet(3);
+                const live = await apiClient.getAdminFleet();
+                if (live && live.length > 0) {
+                  setTrucks(live);
+                  setSelectedTruck((prev) => live.find((t) => t.id === prev.id) ?? live[0]);
+                }
+              }}
+              className="px-2.5 py-1 rounded-pill bg-chakra-500 hover:bg-chakra-500/90 text-always-white font-mono text-[11px] font-semibold"
+            >
+              Step GPS +3
+            </button>
           </div>
 
           <div className="space-y-3">

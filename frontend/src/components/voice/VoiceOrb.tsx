@@ -9,7 +9,7 @@ export function VoiceOrb() {
     <button
       onClick={() => setVoiceAgentOpen(true)}
       aria-label="Open Sarathi voice agent"
-      className={`hidden sm:flex fixed bottom-5 right-5 z-40 w-13 h-13 p-3.5 rounded-full items-center justify-center shadow-xl
+      className={`hidden sm:flex fixed bottom-20 right-5 z-40 w-13 h-13 p-3.5 rounded-full items-center justify-center shadow-xl
         border-2 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-saffron-500 focus-visible:ring-offset-2
         ${voiceStatus !== 'idle'
           ? 'bg-saffron-500 border-saffron-600 scale-110'

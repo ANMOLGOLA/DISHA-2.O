@@ -115,6 +115,13 @@ export const PlannerPanel: React.FC = () => {
           )}
         </div>
 
+        {routeResponse?.route_status && routeResponse.route_status !== 'ok' && (
+          <div className="p-3 rounded-card border border-risk-blocked/50 bg-risk-blocked/15 text-xs font-mono text-rose-200">
+            <strong className="uppercase block mb-0.5">{routeResponse.route_status.replace(/_/g, ' ')}</strong>
+            <span>{routeResponse.message || 'No verified alternate corridor available around this blockage.'}</span>
+          </div>
+        )}
+
         {isLoadingRoute ? (
           <div className="space-y-3">
             <Skeleton height={110} />

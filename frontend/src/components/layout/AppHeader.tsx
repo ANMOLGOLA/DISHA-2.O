@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Mic } from 'lucide-react';
 import { TricolourHairline } from '../brand/TricolourHairline';
@@ -18,7 +18,11 @@ const NAV_ITEMS = [
 
 export const AppHeader: React.FC = () => {
   const { pathname } = useLocation();
-  const { connectionStatus, setVoiceAgentOpen } = useAppStore();
+  const { connectionStatus, setVoiceAgentOpen, connectWebSocket } = useAppStore();
+
+  useEffect(() => {
+    connectWebSocket();
+  }, [connectWebSocket]);
 
   return (
     <div className="sticky top-0 z-40 w-full">

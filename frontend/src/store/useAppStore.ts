@@ -7,28 +7,24 @@ import {
   AppEvent,
   SimulateEventType,
 } from '../api/types';
-import { apiClient } from '../api/client';
+import { apiClient, adaptEventItem, getEventsWsUrl } from '../api/client';
 
 export type AppTheme = 'dark' | 'light';
 
 interface AppState {
-  // Theme (Dark & Light)
   theme: AppTheme;
   toggleTheme: () => void;
 
-  // Driver Voice Agent (Hands-Free Sarathi)
   isVoiceAgentOpen: boolean;
   voiceStatus: 'idle' | 'listening' | 'speaking';
   setVoiceAgentOpen: (open: boolean) => void;
   setVoiceStatus: (status: 'idle' | 'listening' | 'speaking') => void;
 
-  // Corridors & Places
   places: Place[];
   segments: Segment[];
   selectedSegment: Segment | null;
   isWhyDrawerOpen: boolean;
 
-  // Routing
   originId: string;
   destinationId: string;
   routeMode: RouteMode;
@@ -36,26 +32,22 @@ interface AppState {
   selectedRouteId: string;
   isLoadingRoute: boolean;
 
-  // Simulator & Honesty
   isSimulating: boolean;
   activeSimulationEvent: SimulateEventType | null;
 
-  // Telemetry & Toasts
   events: AppEvent[];
   toasts: AppEvent[];
   connectionStatus: 'connected' | 'reconnecting' | 'live' | 'cached';
   isTileError: boolean;
 
-  // Presentation & Demo Modes
   isPresentationMode: boolean;
   isGuidedDemo: boolean;
   guidedDemoStep: number;
-
-  // Dispatcher Chat
   isChatOpen: boolean;
 
-  // Actions
   fetchInitialData: () => Promise<void>;
+  connectWebSocket: () => void;
+  disconnectWebSocket: () => void;
   selectSegment: (segment: Segment | null) => void;
   setWhyDrawerOpen: (open: boolean) => void;
   setOriginId: (id: string) => void;
@@ -89,6 +81,9 @@ function getInitialTheme(): AppTheme {
   return initial;
 }
 
+let activeWs: WebSocket | null = null;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
 export const useAppStore = create<AppState>((set, get) => ({
   theme: getInitialTheme(),
   toggleTheme: () => {
@@ -116,48 +111,133 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedSegment: null,
   isWhyDrawerOpen: false,
 
-  originId: 'gau',
-  destinationId: 'sil',
+  originId: 'guwahati',
+  destinationId: 'silchar',
   routeMode: 'compare',
   routeResponse: null,
-  selectedRouteId: 'route-safest',
+  selectedRouteId: '',
   isLoadingRoute: false,
 
   isSimulating: false,
-  activeSimulationEvent: 'landslide',
+  activeSimulationEvent: null,
 
   events: [],
   toasts: [],
-  connectionStatus: 'connected',
+  connectionStatus: 'reconnecting',
   isTileError: false,
 
   isPresentationMode: false,
   isGuidedDemo: false,
   guidedDemoStep: 1,
-
   isChatOpen: false,
 
   fetchInitialData: async () => {
     try {
-      const [places, segments, events, route] = await Promise.all([
+      const [places, segments, events] = await Promise.all([
         apiClient.getPlaces(),
         apiClient.getSegments(),
         apiClient.getEvents(),
-        apiClient.getRoute({ origin: 'gau', destination: 'sil', mode: 'compare' }),
       ]);
 
-      const jowaiSegment = segments.find((s) => s.seg_id === 'seg-4') || segments[0] || null;
+      const defaultOrigin = places.find((p) => p.id === 'guwahati')?.id || places[0]?.id || 'guwahati';
+      const defaultDest = places.find((p) => p.id === 'silchar')?.id || places[places.length - 1]?.id || 'silchar';
+
+      const route = await apiClient.getRoute({
+        origin: defaultOrigin,
+        destination: defaultDest,
+        mode: 'compare',
+      });
+
+      const interestingSegment =
+        segments.find((s) => s.risk === 'Blocked') ||
+        segments.find((s) => s.seg_id === 'seg-sum-mwr-001') ||
+        segments.find((s) => s.risk === 'High') ||
+        segments[0] ||
+        null;
 
       set({
         places,
         segments,
         events,
+        originId: defaultOrigin,
+        destinationId: defaultDest,
         routeResponse: route,
-        selectedSegment: jowaiSegment,
+        selectedRouteId: route.recommended_route_id || route.routes[0]?.id || '',
+        selectedSegment: interestingSegment,
+        activeSimulationEvent: segments.some((s) => s.risk === 'Blocked') ? 'landslide' : null,
       });
     } catch (err) {
       console.error('Failed to load initial console telemetry:', err);
       set({ connectionStatus: 'cached' });
+    }
+  },
+
+  connectWebSocket: () => {
+    if (typeof window === 'undefined') return;
+    if (activeWs && (activeWs.readyState === WebSocket.OPEN || activeWs.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    try {
+      const ws = new WebSocket(getEventsWsUrl());
+      activeWs = ws;
+
+      ws.onopen = () => {
+        set({ connectionStatus: 'connected' });
+      };
+
+      ws.onmessage = (msg) => {
+        try {
+          const frame = JSON.parse(msg.data as string);
+          if (frame.type === 'connection_ack' && Array.isArray(frame.payload?.recent_events)) {
+            const recent = frame.payload.recent_events.map(adaptEventItem).reverse();
+            if (recent.length > 0) set({ events: recent });
+            return;
+          }
+          if (frame.type === 'pong') return;
+
+          if (frame.payload && frame.payload.id && frame.payload.title) {
+            const adapted = adaptEventItem(frame.payload);
+            set((state) => ({ events: [adapted, ...state.events].slice(0, 30) }));
+            get().addToast(adapted);
+          }
+
+          if (
+            ['disruption_triggered', 'disruption_cleared', 'reroute_advisory'].includes(frame.type)
+          ) {
+            apiClient.getSegments().then((segments) => set({ segments }));
+            get().calculateRoute();
+          }
+        } catch {
+          // Ignore malformed non-JSON frame
+        }
+      };
+
+      ws.onclose = () => {
+        activeWs = null;
+        set({ connectionStatus: 'reconnecting' });
+        if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = setTimeout(() => {
+          get().connectWebSocket();
+        }, 4000);
+      };
+
+      ws.onerror = () => {
+        set({ connectionStatus: 'cached' });
+      };
+    } catch {
+      set({ connectionStatus: 'cached' });
+    }
+  },
+
+  disconnectWebSocket: () => {
+    if (wsReconnectTimer) {
+      clearTimeout(wsReconnectTimer);
+      wsReconnectTimer = null;
+    }
+    if (activeWs) {
+      activeWs.close();
+      activeWs = null;
     }
   },
 
@@ -200,7 +280,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({
         routeResponse: res,
         isLoadingRoute: false,
-        selectedRouteId: routeMode === 'fastest' ? 'route-fastest' : 'route-safest',
+        selectedRouteId: res.recommended_route_id || res.routes[0]?.id || '',
       });
     } catch {
       set({ isLoadingRoute: false });
@@ -210,7 +290,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   triggerSimulation: async (event) => {
     set({ isSimulating: true });
     try {
-      await apiClient.simulate({ event, seg_id: 'seg-4' });
+      const { originId, destinationId } = get();
+      const simRes = await apiClient.simulate({
+        event,
+        origin: originId,
+        destination: destinationId,
+      });
       const [updatedSegments, events] = await Promise.all([
         apiClient.getSegments(),
         apiClient.getEvents(),
@@ -221,7 +306,12 @@ export const useAppStore = create<AppState>((set, get) => ({
         get().addToast(latestEvent);
       }
 
-      const activeSeg = updatedSegments.find((s) => s.seg_id === 'seg-4') || null;
+      const targetId = simRes.affected_segments[0];
+      const activeSeg =
+        updatedSegments.find((s) => s.seg_id === targetId) ||
+        updatedSegments.find((s) => s.risk === 'Blocked') ||
+        updatedSegments[0] ||
+        null;
 
       set({
         isSimulating: false,
@@ -231,7 +321,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         events,
       });
 
-      get().calculateRoute();
+      await get().calculateRoute();
     } catch (err) {
       console.error('Simulation execution failed:', err);
       set({ isSimulating: false });
@@ -244,10 +334,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   addToast: (event) => {
     set((state) => {
-      const exists = state.toasts.some((t) => t.id === event.id);
-      if (exists) return state;
-      const updated = [event, ...state.toasts].slice(0, 3);
-      return { toasts: updated };
+      if (state.toasts.some((t) => t.id === event.id)) return state;
+      return { toasts: [event, ...state.toasts].slice(0, 3) };
     });
 
     setTimeout(() => {

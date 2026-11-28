@@ -23,6 +23,9 @@ export const SimulatorDock: React.FC = () => {
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault();
         triggerSimulation('landslide');
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        triggerSimulation('no_detour');
       } else if (e.key === 'x' || e.key === 'X') {
         e.preventDefault();
         resetSimulation();
@@ -64,7 +67,7 @@ export const SimulatorDock: React.FC = () => {
             <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-mist-300">R</kbd>
           </button>
 
-          {/* Landslide Button */}
+          {/* Landslide (Verified Detour) Button */}
           <button
             type="button"
             disabled={isSimulating}
@@ -78,6 +81,23 @@ export const SimulatorDock: React.FC = () => {
             <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>Landslide</span>
             <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-mist-300">L</kbd>
+          </button>
+
+          {/* Single-Spine Blockage (No Detour Demo) */}
+          <button
+            type="button"
+            disabled={isSimulating}
+            onClick={() => triggerSimulation('no_detour')}
+            className={`hidden md:flex items-center gap-1.5 px-3 sm:px-4 py-2 sm:py-2.5 rounded-pill font-mono text-xs font-bold transition-all duration-150 min-h-[40px] sm:min-h-[44px] ${
+              activeSimulationEvent === 'no_detour'
+                ? 'bg-risk-blocked text-white shadow-card ring-2 ring-red-400'
+                : 'bg-night-950 hover:bg-night-800 text-white border border-white/10 hover:border-red-400/50'
+            } disabled:opacity-50 disabled:cursor-not-allowed`}
+            title="Block single-spine NH-6 segment (no_detour_demo)"
+          >
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <span>Spine Cut</span>
+            <kbd className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-mist-300">S</kbd>
           </button>
 
           {/* Reset Button */}

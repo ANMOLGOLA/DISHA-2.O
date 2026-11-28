@@ -7,5 +7,7 @@ dist/
 __pycache__/
 *.pyc
 .venv/
-backend/data/*.db
+.pytest_cache/
+backend-main/disha.db
+backend-main/disha.db-*
 frontend/capture_phase*.cjs

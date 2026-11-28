@@ -1,5 +1,5 @@
 /**
- * Strict TypeScript types for the DISHA backend API and client contract.
+ * Strict TypeScript types for the DISHA frontend <-> backend-main contract.
  */
 
 export type RiskLevel = 'Low' | 'High' | 'Blocked';
@@ -11,12 +11,23 @@ export interface Place {
   lat: number;
   lon: number;
   elevation_m: number;
+  role?: string;
 }
 
 export interface SegmentReason {
   factor: string;
   weight: number; // 0 to 100
   description: string;
+}
+
+export interface SegmentWeather {
+  condition: string;
+  temperature_c: number;
+  precipitation_mm: number;
+  rain_mm: number;
+  wind_speed_kmh: number;
+  provider?: string;
+  data_source?: string;
 }
 
 export interface Segment {
@@ -28,21 +39,12 @@ export interface Segment {
   reasons: SegmentReason[];
   override: boolean;
   updated_at: string;
-  coordinates: [number, number][]; // [lat, lon] tuples
-}
-
-export interface SegmentFeature {
-  type: 'Feature';
-  geometry: {
-    type: 'LineString';
-    coordinates: [number, number][]; // [lon, lat] per GeoJSON spec
-  };
-  properties: Omit<Segment, 'coordinates'>;
-}
-
-export interface SegmentsGeoJSON {
-  type: 'FeatureCollection';
-  features: SegmentFeature[];
+  coordinates: [number, number][]; // [lat, lon] tuples for Leaflet
+  distance_km?: number;
+  road_name?: string | null;
+  road_ref?: string | null;
+  advisories?: string[];
+  weather?: SegmentWeather | null;
 }
 
 export type RouteMode = 'fastest' | 'safest' | 'compare';
@@ -60,6 +62,8 @@ export interface RouteDetails {
   blocked_km: number;
   blocked_avoided: boolean;
   summary: string;
+  recommended?: boolean;
+  delay_min?: number;
 }
 
 export interface RouteDelta {
@@ -71,6 +75,10 @@ export interface RouteResponse {
   mode: RouteMode;
   routes: RouteDetails[];
   delta?: RouteDelta;
+  route_status?: string;
+  alternate_available?: boolean;
+  message?: string | null;
+  recommended_route_id?: string | null;
 }
 
 export interface RouteRequest {
@@ -79,14 +87,13 @@ export interface RouteRequest {
   mode: RouteMode;
 }
 
-export type SimulateEventType = 'heavy_rain' | 'landslide' | 'clear';
+export type SimulateEventType = 'heavy_rain' | 'landslide' | 'no_detour' | 'clear';
 
 export interface SimulateRequest {
   event: SimulateEventType;
   seg_id?: string;
-  center?: [number, number];
-  radius_km?: number;
-  intensity_mm?: number;
+  origin?: string;
+  destination?: string;
 }
 
 export interface SimulateResponse {
@@ -95,6 +102,8 @@ export interface SimulateResponse {
   affected_segments: string[];
   message: string;
   timestamp: string;
+  reroute_recommended?: boolean;
+  route_status?: string;
 }
 
 export interface Vehicle {
@@ -105,10 +114,47 @@ export interface Vehicle {
   current_km: number;
   total_km: number;
   eta_min: number;
+  delay_min?: number;
   origin: string;
   destination: string;
   at_risk: boolean;
   active_segment_id: string;
+  assigned_route_id?: string | null;
+  speed_kmh?: number;
+}
+
+export interface AdminTruck {
+  id: string;
+  reg: string;
+  driver: string;
+  cargo: string;
+  corridor: string;
+  status: 'Moving' | 'Rerouted' | 'Alert' | 'Holding';
+  speedKmh: number;
+  lat: number;
+  lng: number;
+  dmsStatus: 'Attentive' | 'Drowsiness Watch' | 'Clear';
+  adasStatus: 'Lane Locked' | 'Slippery Road' | 'Bypass Active';
+  cargoTemp: string;
+  signal: string;
+  mdvrChannels: number;
+  vdoStreamId: string;
+  eta_min?: number;
+  delay_min?: number;
+  current_segment_id?: string | null;
+}
+
+export interface WeatherStop {
+  place: string;
+  place_id?: string;
+  elev: string;
+  temp: number;
+  cond: string;
+  rain_mm: number;
+  wind_kmh: number;
+  vis: string;
+  status: 'low' | 'high' | 'blocked';
+  source?: string;
 }
 
 export interface KPIs {
@@ -137,11 +183,7 @@ export interface AppEvent {
   message: string;
   timestamp: string;
   severity: EventSeverity;
-  metadata?: {
-    seg_id?: string;
-    vehicle_id?: string;
-    route_id?: string;
-  };
+  metadata?: Record<string, unknown>;
 }
 
 export interface FieldReport {

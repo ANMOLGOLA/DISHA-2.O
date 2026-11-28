@@ -1,4 +1,7 @@
+import { useEffect, useState, useCallback } from 'react';
 import { MOCK_VEHICLES } from '../api/mock';
+import { apiClient } from '../api/client';
+import { Vehicle, AppEvent } from '../api/types';
 import { getRiskMeta } from '../utils/risk';
 import {
   Truck,
@@ -10,6 +13,7 @@ import {
   ShieldAlert,
   Check,
   XCircle,
+  FastForward,
 } from 'lucide-react';
 import { AppHeader } from '../components/layout/AppHeader';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
@@ -35,6 +39,27 @@ export default function Fleet() {
   const { theme } = useAppStore();
   const isDark = theme === 'dark';
 
+  const [vehicles, setVehicles] = useState<Vehicle[]>(MOCK_VEHICLES);
+  const [events, setEvents] = useState<AppEvent[]>([]);
+  const [stepping, setStepping] = useState(false);
+
+  const loadFleet = useCallback(async () => {
+    const [vList, eList] = await Promise.all([apiClient.getVehicles(), apiClient.getEvents()]);
+    if (vList.length > 0) setVehicles(vList);
+    setEvents(eList.slice(0, 6));
+  }, []);
+
+  useEffect(() => {
+    loadFleet();
+  }, [loadFleet]);
+
+  const handleStepFleet = async () => {
+    setStepping(true);
+    await apiClient.stepFleet(5);
+    await loadFleet();
+    setStepping(false);
+  };
+
   return (
     <div className={`min-h-screen ${isDark ? 'bg-night-950 text-white' : 'bg-paper-50 text-ink-900'}`}>
       <AppHeader />
@@ -45,10 +70,10 @@ export default function Fleet() {
           <div>
             <h1 className="font-display font-bold text-2xl sm:text-3xl">Fleet &amp; Alerts</h1>
             <p className="text-sm text-mist-300 mt-0.5">
-              {MOCK_VEHICLES.length} essential supply vehicles tracked across North-East corridors
+              {vehicles.length} live Portal 1 vehicles synced with NH-6 backend telemetry
             </p>
           </div>
-          <div className="flex gap-2.5 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap">
             {(['On Route', 'Rerouted', 'Holding'] as const).map((s) => {
               const Icon = STATUS_CONFIG[s].icon;
               return (
@@ -59,10 +84,20 @@ export default function Fleet() {
                   }`}
                 >
                   <Icon size={13} className={STATUS_CONFIG[s].color} />
-                  {s}: {MOCK_VEHICLES.filter((v) => v.status === s).length}
+                  {s}: {vehicles.filter((v) => v.status === s).length}
                 </span>
               );
             })}
+
+            <button
+              type="button"
+              disabled={stepping}
+              onClick={handleStepFleet}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-pill bg-saffron-500 hover:bg-saffron-600 text-always-white text-xs font-mono font-semibold transition-colors disabled:opacity-50"
+            >
+              <FastForward size={13} />
+              <span>{stepping ? 'Stepping…' : 'Step Fleet (+5 segs)'}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -77,27 +112,29 @@ export default function Fleet() {
               <span>Status</span>
               <span>Risk Zone</span>
               <span>Progress &amp; ETA</span>
-              <span>Cargo</span>
+              <span>Route / Cargo</span>
             </div>
 
-            {MOCK_VEHICLES.map((v, i) => {
+            {vehicles.map((v, i) => {
               const cfg = STATUS_CONFIG[v.status as VehicleStatus] ?? STATUS_CONFIG['On Route'];
               const StatusIcon = cfg.icon;
               const riskLevel: 'Low' | 'High' | 'Blocked' =
-                v.status === 'Rerouted' ? 'Blocked' : v.at_risk ? 'High' : 'Low';
+                v.status === 'Rerouted' ? 'High' : v.at_risk ? 'Blocked' : 'Low';
               const riskMeta = getRiskMeta(riskLevel);
-              const pct = v.total_km > 0 ? Math.round((v.current_km / v.total_km) * 100) : 100;
+              const pct = v.total_km > 0 ? Math.min(100, Math.round((v.current_km / v.total_km) * 100)) : 100;
 
               return (
                 <div
                   key={v.id}
                   className={`grid grid-cols-[1.8fr_1.6fr_1fr_1fr_1.3fr_1.2fr] items-center px-5 py-4 border-b transition-colors ${
                     isDark ? 'border-white/5 hover:bg-night-800/60' : 'border-ink-900/5 hover:bg-paper-50'
-                  } ${i === MOCK_VEHICLES.length - 1 ? 'border-b-0' : ''}`}
+                  } ${i === vehicles.length - 1 ? 'border-b-0' : ''}`}
                 >
                   <div>
                     <p className="font-mono font-semibold text-xs">{v.name}</p>
-                    <p className="font-mono text-[11px] text-mist-300 mt-0.5">{v.id.toUpperCase()}</p>
+                    <p className="font-mono text-[11px] text-mist-300 mt-0.5">
+                      {v.id} {v.speed_kmh ? `· ${v.speed_kmh} km/h` : ''}
+                    </p>
                   </div>
                   <div className="flex items-center gap-1.5 text-xs text-mist-300 pr-2">
                     <MapPin size={12} className="shrink-0 text-saffron-500" />
@@ -115,15 +152,17 @@ export default function Fleet() {
                   </div>
                   <div className="pr-4">
                     <div className={`w-full h-1.5 rounded-full mb-1 ${isDark ? 'bg-night-800' : 'bg-ink-900/10'}`}>
-                      <div className="h-full rounded-full bg-chakra-500" style={{ width: `${pct}%` }} />
+                      <div className="h-full rounded-full bg-chakra-500 transition-all" style={{ width: `${pct}%` }} />
                     </div>
                     <span className="font-mono text-xs text-mist-300 tabular-nums">
-                      {v.eta_min > 0 ? `${Math.floor(v.eta_min / 60)}h ${v.eta_min % 60}m` : 'Delivered'}
+                      {v.eta_min > 0 ? `${Math.floor(v.eta_min / 60)}h ${v.eta_min % 60}m` : 'Arrived'}
                     </span>
                   </div>
                   <div className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-pill w-fit ${isDark ? 'bg-night-800 text-mist-300' : 'bg-paper-50 text-ink-900/80'}`}>
                     <Package size={11} className="shrink-0" />
-                    <span className="truncate max-w-[120px]" title={v.cargo}>{v.cargo}</span>
+                    <span className="truncate max-w-[130px]" title={v.assigned_route_id || v.cargo}>
+                      {v.assigned_route_id || v.cargo}
+                    </span>
                   </div>
                 </div>
               );
@@ -132,37 +171,34 @@ export default function Fleet() {
         </div>
       </div>
 
-      {/* Live Alerts Feed */}
+      {/* Live Backend Event Feed */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pb-14">
-        <h2 className="font-display font-bold text-lg mb-4">Live Corridor Dispatches</h2>
+        <h2 className="font-display font-bold text-lg mb-4">Live Corridor Event Feed</h2>
         <div className="grid gap-3">
-          {(
-            [
-              { sev: 'Blocked', msg: 'NH-06 blocked at Jowai (Km 142). Cold-chain vehicles rerouted via NH-306.', time: '2 min ago' },
-              { sev: 'High', msg: 'Monsoon rainfall alert: Cherrapunji–Shillong segment (48 mm/h). Speed advisory 40 km/h.', time: '11 min ago' },
-              { sev: 'Low', msg: 'Guwahati–Nongpoh corridor clear. Model confidence 96%.', time: '18 min ago' },
-            ] as const
-          ).map((alert, i) => {
-            const meta = getRiskMeta(alert.sev);
+          {events.map((evt) => {
+            const sevLevel: 'Low' | 'High' | 'Blocked' =
+              evt.severity === 'critical' ? 'Blocked' : evt.severity === 'warning' ? 'High' : 'Low';
+            const meta = getRiskMeta(sevLevel);
             return (
               <div
-                key={i}
+                key={evt.id}
                 className={`flex items-start gap-3.5 px-5 py-4 rounded-panel border ${
                   isDark ? 'border-white/10 bg-night-900' : 'border-ink-900/10 bg-white'
                 }`}
               >
                 <div className="mt-0.5">
-                  <RiskIcon level={alert.sev} />
+                  <RiskIcon level={sevLevel} />
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm">{alert.msg}</p>
-                  <p className="font-mono text-xs text-mist-300 mt-1">{alert.time}</p>
+                  <p className="text-sm font-semibold">{evt.title}</p>
+                  <p className="text-xs text-mist-300 mt-0.5">{evt.message}</p>
+                  <p className="font-mono text-[11px] text-mist-300/75 mt-1">{evt.timestamp}</p>
                 </div>
                 <span
                   className="text-xs font-mono font-semibold uppercase px-2.5 py-1 rounded-pill whitespace-nowrap"
                   style={{ color: meta.color, backgroundColor: `${meta.color}20` }}
                 >
-                  {meta.label}
+                  {evt.severity}
                 </span>
               </div>
             );
