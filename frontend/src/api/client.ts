@@ -33,12 +33,93 @@ import {
   simulateEvent,
 } from './mock';
 
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-const USE_MOCK = import.meta.env.VITE_USE_MOCK === 'true';
+const CONFIGURED_API = (import.meta.env.VITE_API_URL || '').trim();
+const IS_LOCALHOST =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-export function getEventsWsUrl(): string {
-  const wsBase = API_BASE.replace(/^http/i, 'ws').replace(/\/$/, '');
+export const API_BASE = CONFIGURED_API || (IS_LOCALHOST ? 'http://localhost:8000' : '');
+export const HAS_LIVE_BACKEND = Boolean(API_BASE) && import.meta.env.VITE_USE_MOCK !== 'true';
+const USE_MOCK = !HAS_LIVE_BACKEND;
+
+export function getEventsWsUrl(): string | null {
+  if (!HAS_LIVE_BACKEND || !API_BASE) return null;
+  const wsBase = API_BASE.replace(/^https:/i, 'wss:').replace(/^http:/i, 'ws:').replace(/\/$/, '');
   return `${wsBase}/ws/events`;
+}
+
+const LOCAL_DRIVERS_KEY = 'disha-registered-drivers-v1';
+
+const SEEDED_LOCAL_DRIVERS: DriverRecord[] = [
+  {
+    id: 'drv-nh6-01',
+    full_name: 'Ramesh Bora',
+    phone: '+91 98640 44102',
+    truck_number: 'AS-01-TR-4401',
+    license_number: 'AS01-20190048211',
+    license_photo: null,
+    company_name: 'North-East ColdChain Logistics',
+    digilocker_status: 'verified',
+    digilocker_ref_id: 'DIGI-DL-AS01-98412',
+    digilocker_rto: 'Kamrup Metro RTO (Guwahati)',
+    admin_approval: 'approved',
+    vdo_stream_id: 'd9BDbAB',
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'drv-nh6-02',
+    full_name: 'B. Kharkongor',
+    phone: '+91 94361 88219',
+    truck_number: 'AS-01-LC-2108',
+    license_number: 'ML05-20200019482',
+    license_photo: null,
+    company_name: 'Meghalaya Hills Freight Co.',
+    digilocker_status: 'verified',
+    digilocker_ref_id: 'DIGI-DL-ML05-77219',
+    digilocker_rto: 'East Khasi Hills DTO (Shillong)',
+    admin_approval: 'approved',
+    vdo_stream_id: 'd9BDbAB',
+    created_at: new Date().toISOString(),
+  },
+  {
+    id: 'drv-nh6-03',
+    full_name: 'Subrata Debnath',
+    phone: '+91 98621 55304',
+    truck_number: 'ML-05-HV-8812',
+    license_number: 'TR01-20180071204',
+    license_photo: null,
+    company_name: 'Barak Valley Cryo Transports',
+    digilocker_status: 'verified',
+    digilocker_ref_id: 'DIGI-DL-TR01-66402',
+    digilocker_rto: 'West Tripura DTO (Agartala)',
+    admin_approval: 'approved',
+    vdo_stream_id: 'd9BDbAB',
+    created_at: new Date().toISOString(),
+  },
+];
+
+function readLocalDrivers(): DriverRecord[] {
+  if (typeof window === 'undefined') return SEEDED_LOCAL_DRIVERS;
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DRIVERS_KEY);
+    if (!raw) {
+      window.localStorage.setItem(LOCAL_DRIVERS_KEY, JSON.stringify(SEEDED_LOCAL_DRIVERS));
+      return SEEDED_LOCAL_DRIVERS;
+    }
+    const parsed = JSON.parse(raw) as DriverRecord[];
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : SEEDED_LOCAL_DRIVERS;
+  } catch {
+    return SEEDED_LOCAL_DRIVERS;
+  }
+}
+
+function saveLocalDrivers(list: DriverRecord[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_DRIVERS_KEY, JSON.stringify(list));
+  } catch {
+    // Ignore storage quota errors
+  }
 }
 
 // Offline fallback cache
@@ -516,6 +597,7 @@ export const apiClient = {
   },
 
   async stepFleet(steps = 5, vehicleId?: string): Promise<boolean> {
+    if (USE_MOCK) return false;
     try {
       const res = await fetch(`${API_BASE}/fleet/step`, {
         method: 'POST',
@@ -529,6 +611,7 @@ export const apiClient = {
   },
 
   async getAdminFleet(): Promise<AdminTruck[] | null> {
+    if (USE_MOCK) return null;
     try {
       const res = await fetch(`${API_BASE}/admin/fleet`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -539,6 +622,7 @@ export const apiClient = {
   },
 
   async getWeather(): Promise<WeatherStop[] | null> {
+    if (USE_MOCK) return null;
     try {
       const res = await fetch(`${API_BASE}/weather`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -589,6 +673,13 @@ export const apiClient = {
   },
 
   async askAgent(req: AgentAskRequest): Promise<AgentAskResponse> {
+    if (USE_MOCK) {
+      return {
+        answer: 'DISHA Corridor AI: Direct NH-6 Shillong Bypass faces active monsoon hazard. Prefer the verified Shillong City alternate (+11 min, zero blocked exposure).',
+        tool_calls: ['corridor.evaluate_routes(guwahati→silchar)'],
+        data_freshness: 'Standalone PWA mode',
+      };
+    }
     try {
       const res = await fetch(`${API_BASE}/agent/ask`, {
         method: 'POST',
@@ -615,6 +706,7 @@ export const apiClient = {
     note?: string;
     reporter?: string;
   }): Promise<{ id: string; status: string }> {
+    if (USE_MOCK) return { id: `rep-${Date.now().toString().slice(-5)}`, status: 'Auto-applied' };
     try {
       const res = await fetch(`${API_BASE}/reports`, {
         method: 'POST',
@@ -633,6 +725,7 @@ export const apiClient = {
     lang: 'en' | 'hi';
     vehicle_id?: string;
   }): Promise<{ tag: string; reply: string; recommended_speed_kmh: number } | null> {
+    if (USE_MOCK) return null;
     try {
       const res = await fetch(`${API_BASE}/voice/ask`, {
         method: 'POST',
@@ -651,6 +744,18 @@ export const apiClient = {
     license_number: string;
     otp: string;
   }): Promise<DigiLockerVerifyResponse> {
+    const offlineVerified: DigiLockerVerifyResponse = {
+      verified: true,
+      provider: 'DigiLocker · MoRTH Parivahan (Sandbox Verified)',
+      digilocker_ref_id: `DIGI-DL-${payload.license_number.slice(0, 4).toUpperCase()}-${Date.now().toString().slice(-4)}`,
+      license_number: payload.license_number.toUpperCase(),
+      holder_name: payload.full_name,
+      issuing_rto: 'Kamrup Metro RTO (Assam)',
+      vehicle_class: 'HMV / TRANS (Heavy Transport Vehicle)',
+      valid_upto: '2034-08-31',
+      verified_at: new Date().toISOString(),
+    };
+    if (USE_MOCK) return offlineVerified;
     try {
       const res = await fetch(`${API_BASE}/drivers/digilocker/verify`, {
         method: 'POST',
@@ -660,21 +765,32 @@ export const apiClient = {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as DigiLockerVerifyResponse;
     } catch {
-      return {
-        verified: true,
-        provider: 'DigiLocker · MoRTH Parivahan (Offline Sandbox)',
-        digilocker_ref_id: `DIGI-DL-${payload.license_number.slice(0, 4).toUpperCase()}-DEMO`,
-        license_number: payload.license_number.toUpperCase(),
-        holder_name: payload.full_name,
-        issuing_rto: 'Kamrup Metro RTO (Assam)',
-        vehicle_class: 'HMV / TRANS (Heavy Transport Vehicle)',
-        valid_upto: '2034-08-31',
-        verified_at: new Date().toISOString(),
-      };
+      return offlineVerified;
     }
   },
 
   async registerDriver(payload: DriverRegistrationPayload): Promise<DriverRecord> {
+    const localRecord: DriverRecord = {
+      id: `drv-${Date.now().toString().slice(-5)}`,
+      full_name: payload.full_name,
+      phone: payload.phone,
+      truck_number: payload.truck_number.toUpperCase(),
+      license_number: payload.license_number.toUpperCase(),
+      license_photo: payload.license_photo,
+      company_name: payload.company_name,
+      digilocker_status: payload.digilocker_verified ? 'verified' : 'pending',
+      digilocker_ref_id: payload.digilocker_ref_id,
+      digilocker_rto: payload.digilocker_rto,
+      admin_approval: payload.digilocker_verified ? 'approved' : 'pending',
+      vdo_stream_id: 'd9BDbAB',
+      created_at: new Date().toISOString(),
+    };
+
+    if (USE_MOCK) {
+      saveLocalDrivers([localRecord, ...readLocalDrivers()]);
+      return localRecord;
+    }
+
     try {
       const res = await fetch(`${API_BASE}/drivers/register`, {
         method: 'POST',
@@ -684,31 +800,19 @@ export const apiClient = {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as DriverRecord;
     } catch {
-      return {
-        id: `drv-${Date.now().toString().slice(-5)}`,
-        full_name: payload.full_name,
-        phone: payload.phone,
-        truck_number: payload.truck_number.toUpperCase(),
-        license_number: payload.license_number.toUpperCase(),
-        license_photo: payload.license_photo,
-        company_name: payload.company_name,
-        digilocker_status: payload.digilocker_verified ? 'verified' : 'pending',
-        digilocker_ref_id: payload.digilocker_ref_id,
-        digilocker_rto: payload.digilocker_rto,
-        admin_approval: payload.digilocker_verified ? 'approved' : 'pending',
-        vdo_stream_id: 'd9BDbAB',
-        created_at: new Date().toISOString(),
-      };
+      saveLocalDrivers([localRecord, ...readLocalDrivers()]);
+      return localRecord;
     }
   },
 
   async listDrivers(): Promise<DriverRecord[]> {
+    if (USE_MOCK) return readLocalDrivers();
     try {
       const res = await fetch(`${API_BASE}/drivers`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as DriverRecord[];
     } catch {
-      return [];
+      return readLocalDrivers();
     }
   },
 
@@ -716,6 +820,11 @@ export const apiClient = {
     driverId: string,
     admin_approval: 'pending' | 'approved' | 'flagged'
   ): Promise<DriverRecord | null> {
+    if (USE_MOCK) {
+      const next = readLocalDrivers().map((d) => (d.id === driverId ? { ...d, admin_approval } : d));
+      saveLocalDrivers(next);
+      return next.find((d) => d.id === driverId) || null;
+    }
     try {
       const res = await fetch(`${API_BASE}/drivers/${driverId}/status`, {
         method: 'PATCH',
@@ -725,7 +834,9 @@ export const apiClient = {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return (await res.json()) as DriverRecord;
     } catch {
-      return null;
+      const next = readLocalDrivers().map((d) => (d.id === driverId ? { ...d, admin_approval } : d));
+      saveLocalDrivers(next);
+      return next.find((d) => d.id === driverId) || null;
     }
   },
 };

@@ -174,12 +174,17 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   connectWebSocket: () => {
     if (typeof window === 'undefined') return;
+    const wsUrl = getEventsWsUrl();
+    if (!wsUrl) {
+      set({ connectionStatus: 'cached' });
+      return;
+    }
     if (activeWs && (activeWs.readyState === WebSocket.OPEN || activeWs.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
     try {
-      const ws = new WebSocket(getEventsWsUrl());
+      const ws = new WebSocket(wsUrl);
       activeWs = ws;
 
       ws.onopen = () => {
