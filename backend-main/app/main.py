@@ -87,6 +87,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     application.add_middleware(
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
+        allow_origin_regex=r"https://.*\.(vercel\.app|netlify\.app|onrender\.com)$",
         allow_credentials=cfg.cors_allow_credentials,
         allow_methods=cfg.cors_allow_methods,
         allow_headers=cfg.cors_allow_headers,
