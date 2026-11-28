@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useAppStore } from '../../store/useAppStore';
 import { RouteCard } from './RouteCard';
 import { Skeleton } from '../ui/Skeleton';
-import { Navigation2, MapPin } from 'lucide-react';
+import { Navigation2, MapPin, Volume2, ShieldCheck } from 'lucide-react';
 import { RouteMode } from '../../api/types';
+import { TRANSLATIONS } from '../../i18n/translations';
+import { speakText } from '../../utils/speech';
 
 export const PlannerPanel: React.FC = () => {
   const {
@@ -18,44 +20,69 @@ export const PlannerPanel: React.FC = () => {
     selectedRouteId,
     setSelectedRouteId,
     isLoadingRoute,
+    lang,
+    theme,
   } = useAppStore();
 
+  const t = TRANSLATIONS[lang];
+  const isLight = theme === 'light';
+  const [speaking, setSpeaking] = useState(false);
+
   const modes: { id: RouteMode; label: string }[] = [
-    { id: 'compare', label: 'Compare' },
-    { id: 'safest', label: 'Safest' },
-    { id: 'fastest', label: 'Fastest' },
+    { id: 'compare', label: t.compareMode },
+    { id: 'safest', label: t.safestMode },
+    { id: 'fastest', label: t.fastestMode },
   ];
 
+  const handleReadRoute = () => {
+    const activeRoute =
+      routeResponse?.routes.find((r) => r.id === selectedRouteId) || routeResponse?.routes[0];
+    if (!activeRoute) return;
+    const hrs = Math.floor(activeRoute.eta_min / 60);
+    const mins = activeRoute.eta_min % 60;
+    const msg = `${activeRoute.name}. ${activeRoute.distance_km} km. ${hrs} hours ${mins} minutes. ${activeRoute.summary}`;
+    speakText(msg, lang, {
+      onStart: () => setSpeaking(true),
+      onEnd: () => setSpeaking(false),
+    });
+  };
+
   return (
-    <aside className="w-full lg:w-[360px] bg-night-900/85 backdrop-blur-md border-r border-white/10 flex flex-col h-full z-20 shadow-panel select-none overflow-y-auto">
-      {/* Header & Waypoints Selectors */}
-      <div className="p-4 sm:p-5 border-b border-white/10 space-y-4">
-        <div className="flex items-center justify-between">
-          <span className="font-mono text-xs uppercase tracking-wider text-mist-300 font-semibold">
-            Corridor Route Planner
-          </span>
-          <span className="text-[10px] font-mono px-2 py-0.5 rounded-pill bg-chakra-500/20 text-chakra-400 border border-chakra-500/30">
-            NH-06 Active
-          </span>
+    <aside
+      className={`w-full lg:w-[350px] border-r flex flex-col max-h-[44vh] lg:max-h-full lg:h-full z-20 shadow-panel select-none overflow-y-auto backdrop-blur-xl ${
+        isLight ? 'bg-white/95 border-ink-900/12' : 'bg-night-900/90 border-white/10'
+      }`}
+    >
+      {/* Clean Header & Waypoint Pickers */}
+      <div className="p-4 border-b border-white/10 space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-display font-bold text-sm">{t.consolePlannerTitle}</span>
+          <button
+            type="button"
+            onClick={handleReadRoute}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill bg-saffron-500/15 hover:bg-saffron-500/25 text-saffron-500 text-xs font-semibold transition-colors"
+          >
+            <Volume2 className={`w-3.5 h-3.5 ${speaking ? 'animate-pulse' : ''}`} />
+            <span>{speaking ? t.speakingNow : t.readRouteAloud}</span>
+          </button>
         </div>
 
-        {/* Origin / Destination Controls */}
-        <div className="space-y-2.5">
-          {/* Origin */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-card bg-night-950 border border-white/10">
-            <Navigation2 className="w-4 h-4 text-emerald-400 rotate-45 shrink-0" />
-            <div className="flex-1">
+        {/* Origin & Destination */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+          <div className={`flex items-center gap-2.5 px-3 py-2.5 rounded-card border ${isLight ? 'bg-paper-50 border-ink-900/12' : 'bg-night-950 border-white/10'}`}>
+            <Navigation2 className="w-4 h-4 text-risk-low rotate-45 shrink-0" />
+            <div className="flex-1 min-w-0">
               <label htmlFor="origin-select" className="text-[10px] font-mono uppercase text-mist-300 block leading-tight">
-                Origin Terminal
+                {t.fromLabel}
               </label>
               <select
                 id="origin-select"
                 value={originId}
                 onChange={(e) => setOriginId(e.target.value)}
-                className="w-full bg-transparent text-xs font-sans font-semibold text-white focus:outline-none cursor-pointer"
+                className="w-full bg-transparent text-xs font-bold focus:outline-none cursor-pointer"
               >
                 {places.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-night-950 text-white">
+                  <option key={p.id} value={p.id} className={isLight ? 'bg-white text-ink-900' : 'bg-night-950 text-white'}>
                     {p.name} ({p.code})
                   </option>
                 ))}
@@ -63,21 +90,20 @@ export const PlannerPanel: React.FC = () => {
             </div>
           </div>
 
-          {/* Destination */}
-          <div className="flex items-center gap-2 px-3 py-2 rounded-card bg-night-950 border border-white/10">
+          <div className={`flex items-center gap-2.5 px-3 py-2.5 rounded-card border ${isLight ? 'bg-paper-50 border-ink-900/12' : 'bg-night-950 border-white/10'}`}>
             <MapPin className="w-4 h-4 text-saffron-500 shrink-0" />
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <label htmlFor="dest-select" className="text-[10px] font-mono uppercase text-mist-300 block leading-tight">
-                Destination Depot
+                {t.toLabel}
               </label>
               <select
                 id="dest-select"
                 value={destinationId}
                 onChange={(e) => setDestinationId(e.target.value)}
-                className="w-full bg-transparent text-xs font-sans font-semibold text-white focus:outline-none cursor-pointer"
+                className="w-full bg-transparent text-xs font-bold focus:outline-none cursor-pointer"
               >
                 {places.map((p) => (
-                  <option key={p.id} value={p.id} className="bg-night-950 text-white">
+                  <option key={p.id} value={p.id} className={isLight ? 'bg-white text-ink-900' : 'bg-night-950 text-white'}>
                     {p.name} ({p.code})
                   </option>
                 ))}
@@ -86,15 +112,16 @@ export const PlannerPanel: React.FC = () => {
           </div>
         </div>
 
-        {/* Mode Toggle (Fastest | Safest | Compare) */}
-        <div className="grid grid-cols-3 gap-1 p-1 bg-night-950 rounded-pill border border-white/10">
+        {/* Clean 3-Mode Pill Switch */}
+        <div className={`grid grid-cols-3 gap-1 p-1 rounded-pill border ${isLight ? 'bg-paper-50 border-ink-900/12' : 'bg-night-950 border-white/10'}`}>
           {modes.map((m) => (
             <button
               key={m.id}
+              type="button"
               onClick={() => setRouteMode(m.id)}
-              className={`py-1.5 rounded-pill text-xs font-mono font-semibold transition-all duration-150 ${
+              className={`py-1.5 rounded-pill text-xs font-semibold transition-all ${
                 routeMode === m.id
-                  ? 'bg-chakra-500 text-white shadow-card'
+                  ? 'bg-chakra-500 text-always-white shadow-card'
                   : 'text-mist-300 hover:text-white'
               }`}
             >
@@ -104,28 +131,30 @@ export const PlannerPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Route Cards Container */}
-      <div className="p-4 sm:p-5 space-y-3 flex-1 overflow-y-auto">
+      {/* Clean Route Cards */}
+      <div className="p-4 space-y-3 flex-1 overflow-y-auto">
         <div className="flex items-center justify-between text-xs font-mono text-mist-300">
-          <span>Available Corridors ({routeResponse?.routes.length || 0})</span>
-          {routeResponse?.delta && (
-            <span className="text-emerald-400 font-semibold">
-              -{routeResponse.delta.exposure_reduction_pct}% Risk via Bypass
+          <span>
+            {t.availableRoutes} ({routeResponse?.routes.length || 0})
+          </span>
+          {routeResponse?.delta && routeResponse.delta.exposure_reduction_pct > 0 && (
+            <span className="text-risk-low font-semibold">
+              -{routeResponse.delta.exposure_reduction_pct}% Risk
             </span>
           )}
         </div>
 
         {routeResponse?.route_status && routeResponse.route_status !== 'ok' && (
-          <div className="p-3 rounded-card border border-risk-blocked/50 bg-risk-blocked/15 text-xs font-mono text-rose-200">
+          <div className="p-3 rounded-card border border-risk-blocked/50 bg-risk-blocked/15 text-xs font-mono text-risk-blocked">
             <strong className="uppercase block mb-0.5">{routeResponse.route_status.replace(/_/g, ' ')}</strong>
-            <span>{routeResponse.message || 'No verified alternate corridor available around this blockage.'}</span>
+            <span>{routeResponse.message || 'No verified alternate route around this blockage.'}</span>
           </div>
         )}
 
         {isLoadingRoute ? (
           <div className="space-y-3">
-            <Skeleton height={110} />
-            <Skeleton height={110} />
+            <Skeleton height={100} />
+            <Skeleton height={100} />
           </div>
         ) : (
           routeResponse?.routes.map((route) => (
@@ -136,7 +165,7 @@ export const PlannerPanel: React.FC = () => {
               onSelect={() => setSelectedRouteId(route.id)}
               deltaText={
                 routeResponse.delta
-                  ? `+${routeResponse.delta.extra_min}m · -${routeResponse.delta.exposure_reduction_pct}% risk`
+                  ? `+${routeResponse.delta.extra_min}m · -${routeResponse.delta.exposure_reduction_pct}%`
                   : undefined
               }
             />
@@ -144,13 +173,9 @@ export const PlannerPanel: React.FC = () => {
         )}
       </div>
 
-      {/* Safe Corridor Guidance Footer */}
-      <div className="p-3.5 border-t border-white/10 bg-night-950/60 text-[11px] font-mono text-mist-300 flex items-center justify-between">
-        <span className="flex items-center gap-1.5 text-emerald-400">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-          <span>Real-time Terrain Recalculation</span>
-        </span>
-        <span>IMD Doppler Sync</span>
+      <div className="px-4 py-2.5 border-t border-white/10 text-[11px] font-mono text-mist-300 flex items-center gap-2">
+        <ShieldCheck className="w-3.5 h-3.5 text-risk-low shrink-0" />
+        <span className="truncate">NH-6 Directed Risk Graph · Live</span>
       </div>
     </aside>
   );

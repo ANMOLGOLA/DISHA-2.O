@@ -22,6 +22,7 @@ import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
 import { apiClient } from '../api/client';
 import { DigiLockerVerifyResponse, DriverRecord } from '../api/types';
+import { TRANSLATIONS } from '../i18n/translations';
 
 function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -51,7 +52,8 @@ function compressImageFile(file: File): Promise<string> {
 }
 
 export default function DriverRegister() {
-  const { theme } = useAppStore();
+  const { theme, lang } = useAppStore();
+  const t = TRANSLATIONS[lang];
   const isDark = theme === 'dark';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -136,13 +138,13 @@ export default function DriverRegister() {
         <div className="text-center space-y-2 mb-8">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-pill bg-chakra-500/15 border border-chakra-500/30 text-chakra-500 font-mono text-xs font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span>DIGILOCKER KYC · FLEET ONBOARDING</span>
+            <span>{t.regBadge}</span>
           </div>
           <h1 className="font-display font-extrabold text-3xl sm:text-4xl tracking-tight">
-            Truck Driver Registration
+            {t.regTitle}
           </h1>
           <p className="text-sm text-mist-300 max-w-md mx-auto">
-            Register once with DigiLocker license verification. Your logistics company receives your verified profile immediately.
+            {t.regSub}
           </p>
         </div>
 
@@ -157,7 +159,7 @@ export default function DriverRegister() {
               <div className="w-16 h-16 rounded-full bg-risk-low/15 border border-risk-low/40 flex items-center justify-center">
                 <CheckCircle2 className="w-9 h-9 text-risk-low" />
               </div>
-              <h2 className="font-display font-bold text-2xl">Driver Registered &amp; Synced</h2>
+              <h2 className="font-display font-bold text-2xl">{t.regDoneTitle}</h2>
               <p className="text-sm text-mist-300 max-w-md">
                 Profile stored in DISHA Logistics Registry and immediately visible in the Admin Fleet Portal.
               </p>
@@ -199,7 +201,7 @@ export default function DriverRegister() {
                 to="/admin"
                 className="flex items-center justify-center gap-2 py-3.5 px-5 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white font-semibold text-sm transition-colors"
               >
-                <span>View in Admin Portal</span>
+                <span>{t.regViewAdmin}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
@@ -208,7 +210,7 @@ export default function DriverRegister() {
                   isDark ? 'border-white/15 bg-night-800 hover:bg-night-800/80' : 'border-ink-900/15 bg-paper-50 hover:bg-ink-900/5'
                 }`}
               >
-                <span>Start Driver Mode</span>
+                <span>{t.regStartDriver}</span>
               </Link>
             </div>
           </div>
@@ -221,9 +223,9 @@ export default function DriverRegister() {
             {/* Friendly 3-Step Indicator */}
             <div className="grid grid-cols-3 gap-2">
               {[
-                { num: 1, label: 'Driver & Truck' },
-                { num: 2, label: 'License & DigiLocker' },
-                { num: 3, label: 'Confirm' },
+                { num: 1, label: t.regStep1 },
+                { num: 2, label: t.regStep2 },
+                { num: 3, label: t.regStep3 },
               ].map((s) => {
                 const active = step === s.num;
                 const done = step > s.num;

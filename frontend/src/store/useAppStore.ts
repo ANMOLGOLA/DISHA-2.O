@@ -8,12 +8,20 @@ import {
   SimulateEventType,
 } from '../api/types';
 import { apiClient, adaptEventItem, getEventsWsUrl } from '../api/client';
+import { AppLang } from '../i18n/translations';
 
 export type AppTheme = 'dark' | 'light';
 
 interface AppState {
   theme: AppTheme;
   toggleTheme: () => void;
+
+  lang: AppLang;
+  setLang: (lang: AppLang) => void;
+
+  activeTripBanner: boolean;
+  setActiveTripBanner: (active: boolean) => void;
+  configureTrip: (origin: string, destination: string, mode: RouteMode) => Promise<void>;
 
   isVoiceAgentOpen: boolean;
   voiceStatus: 'idle' | 'listening' | 'speaking';
@@ -81,6 +89,15 @@ function getInitialTheme(): AppTheme {
   return initial;
 }
 
+function getInitialLang(): AppLang {
+  if (typeof window === 'undefined') return 'en';
+  const saved = window.localStorage.getItem('disha-lang');
+  if (saved === 'en' || saved === 'hi' || saved === 'as' || saved === 'bn' || saved === 'ne') {
+    return saved;
+  }
+  return 'en';
+}
+
 let activeWs: WebSocket | null = null;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -99,6 +116,31 @@ export const useAppStore = create<AppState>((set, get) => ({
       window.localStorage.setItem('disha-theme', next);
     }
     set({ theme: next });
+  },
+
+  lang: getInitialLang(),
+  setLang: (lang) => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('disha-lang', lang);
+    }
+    set({ lang });
+  },
+
+  activeTripBanner: false,
+  setActiveTripBanner: (active) => set({ activeTripBanner: active }),
+
+  configureTrip: async (origin, destination, mode) => {
+    set({
+      originId: origin,
+      destinationId: destination,
+      routeMode: mode,
+      activeTripBanner: true,
+    });
+    if (get().places.length === 0) {
+      await get().fetchInitialData();
+      set({ originId: origin, destinationId: destination, routeMode: mode, activeTripBanner: true });
+    }
+    await get().calculateRoute();
   },
 
   isVoiceAgentOpen: false,

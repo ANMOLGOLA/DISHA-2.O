@@ -19,6 +19,7 @@ import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
 import { apiClient } from '../api/client';
+import { TRANSLATIONS } from '../i18n/translations';
 
 const HAZARD_TYPES = [
   { id: 'landslide', label: 'Landslide / Debris', icon: Mountain },
@@ -30,7 +31,8 @@ const HAZARD_TYPES = [
 ];
 
 export default function FieldReport() {
-  const { theme } = useAppStore();
+  const { theme, lang } = useAppStore();
+  const t = TRANSLATIONS[lang];
   const isDark = theme === 'dark';
   const [selected, setSelected] = useState('landslide');
   const [severity, setSeverity] = useState<'low' | 'high' | 'blocked'>('high');
@@ -61,16 +63,16 @@ export default function FieldReport() {
           <div className="w-16 h-16 rounded-full bg-risk-low/15 flex items-center justify-center mb-5">
             <CheckCircle2 className="w-9 h-9 text-risk-low" />
           </div>
-          <h1 className="font-display font-bold text-2xl mb-2">Field Report Verified</h1>
+          <h1 className="font-display font-bold text-2xl mb-2">{t.repDoneTitle}</h1>
           <p className="text-sm text-mist-300 max-w-sm">
-            Corridor segment score updated in DISHA telemetry. Nearby drivers and dispatchers alerted.
+            {t.repSub}
           </p>
           <button
             type="button"
             onClick={() => setSubmitted(false)}
             className="mt-7 px-6 py-3 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white font-semibold text-sm transition-colors"
           >
-            Submit another report
+            {t.repAnother}
           </button>
         </div>
       ) : (
@@ -78,17 +80,17 @@ export default function FieldReport() {
           <div className="mb-6">
             <div className="flex items-center gap-2 mb-1">
               <AlertTriangle size={18} className="text-saffron-500" />
-              <h1 className="font-display font-bold text-2xl">Field Hazard Report</h1>
+              <h1 className="font-display font-bold text-2xl">{t.repTitle}</h1>
             </div>
             <p className="text-sm text-mist-300">
-              Mobile-first submission for drivers &amp; highway patrols. Processed within 30 seconds.
+              {t.repSub}
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <fieldset>
               <legend className="font-mono text-xs uppercase tracking-wider text-mist-300 mb-3">
-                Hazard category
+                {t.repCategory}
               </legend>
               <div className="grid grid-cols-2 gap-2.5">
                 {HAZARD_TYPES.map((h) => {
@@ -117,7 +119,7 @@ export default function FieldReport() {
 
             <div>
               <label className="block font-mono text-xs uppercase tracking-wider text-mist-300 mb-3">
-                Passage severity
+                {t.repSeverity}
               </label>
               <div className="flex gap-2">
                 {(['low', 'high', 'blocked'] as const).map((s) => (
@@ -154,13 +156,13 @@ export default function FieldReport() {
 
             <div className={`flex flex-col items-center justify-center gap-2 py-7 rounded-panel border-2 border-dashed transition-colors cursor-pointer ${isDark ? 'border-white/15 hover:border-saffron-500/50 bg-night-900/50' : 'border-ink-900/15 hover:border-saffron-500/50 bg-white'}`}>
               <Camera size={22} className="text-saffron-500" />
-              <p className="text-sm font-medium">Attach road condition photo</p>
+              <p className="text-sm font-medium">{t.repPhoto}</p>
               <p className="font-mono text-xs text-mist-300">Auto-compressed for 2G/3G hill signal</p>
             </div>
 
             <div>
               <label className="block font-mono text-xs uppercase tracking-wider text-mist-300 mb-2">
-                Field notes (optional)
+                {t.repNotes}
               </label>
               <textarea
                 value={desc}
@@ -180,7 +182,7 @@ export default function FieldReport() {
               className="w-full flex items-center justify-center gap-2 py-3.5 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white font-semibold text-sm transition-colors"
             >
               <Send size={16} />
-              Submit Field Report
+              {t.repSubmit}
             </button>
           </form>
         </div>

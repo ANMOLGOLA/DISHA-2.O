@@ -20,6 +20,7 @@ import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
+import { TRANSLATIONS } from '../i18n/translations';
 
 const STATUS_CONFIG = {
   'On Route': { label: 'On Route', color: 'text-risk-low', icon: Truck },
@@ -37,7 +38,8 @@ function RiskIcon({ level }: { level: 'Low' | 'High' | 'Blocked' }) {
 }
 
 export default function Fleet() {
-  const { theme } = useAppStore();
+  const { theme, lang } = useAppStore();
+  const t = TRANSLATIONS[lang];
   const isDark = theme === 'dark';
 
   const [vehicles, setVehicles] = useState<Vehicle[]>(MOCK_VEHICLES);
@@ -69,9 +71,9 @@ export default function Fleet() {
       <div className={`px-4 sm:px-6 py-6 border-b ${isDark ? 'border-white/10' : 'border-ink-900/10'}`}>
         <div className="max-w-7xl mx-auto flex items-center justify-between flex-wrap gap-4">
           <div>
-            <h1 className="font-display font-bold text-2xl sm:text-3xl">Fleet &amp; Alerts</h1>
+            <h1 className="font-display font-bold text-2xl sm:text-3xl">{t.fleetTitle}</h1>
             <p className="text-sm text-mist-300 mt-0.5">
-              {vehicles.length} live Portal 1 vehicles synced with NH-6 backend telemetry
+              {vehicles.length} · NH-6 {t.liveStatus}
             </p>
           </div>
           <div className="flex items-center gap-2.5 flex-wrap">
@@ -97,7 +99,7 @@ export default function Fleet() {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-pill bg-saffron-500 hover:bg-saffron-600 text-always-white text-xs font-mono font-semibold transition-colors disabled:opacity-50"
             >
               <FastForward size={13} />
-              <span>{stepping ? 'Stepping…' : 'Step Fleet (+5 segs)'}</span>
+              <span>{stepping ? '…' : t.fleetStep}</span>
             </button>
           </div>
         </div>
@@ -108,12 +110,12 @@ export default function Fleet() {
         <div className={`rounded-panel border overflow-x-auto ${isDark ? 'border-white/10 bg-night-900' : 'border-ink-900/10 bg-white'}`}>
           <div className="min-w-[760px]">
             <div className={`grid grid-cols-[1.8fr_1.6fr_1fr_1fr_1.3fr_1.2fr] text-xs font-mono uppercase tracking-wider px-5 py-3 border-b ${isDark ? 'text-mist-300 border-white/10' : 'text-ink-900/60 border-ink-900/10'}`}>
-              <span>Vehicle</span>
-              <span>Corridor Route</span>
-              <span>Status</span>
-              <span>Risk Zone</span>
-              <span>Progress &amp; ETA</span>
-              <span>Route / Cargo</span>
+              <span>{t.fleetColVehicle}</span>
+              <span>{t.fleetColCorridor}</span>
+              <span>{t.fleetColStatus}</span>
+              <span>{t.fleetColRisk}</span>
+              <span>{t.fleetColProgress}</span>
+              <span>{t.fleetColCargo}</span>
             </div>
 
             {vehicles.map((v, i) => {

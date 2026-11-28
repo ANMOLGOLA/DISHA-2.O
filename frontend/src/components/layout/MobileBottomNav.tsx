@@ -2,19 +2,21 @@ import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Home, Map, Navigation, UserCheck, Shield } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-
-const MOBILE_TABS = [
-  { to: '/', label: 'Home', icon: Home },
-  { to: '/console', label: 'Map', icon: Map },
-  { to: '/driver', label: 'Driver', icon: Navigation },
-  { to: '/register', label: 'Register', icon: UserCheck },
-  { to: '/admin', label: 'Admin', icon: Shield },
-];
+import { TRANSLATIONS } from '../../i18n/translations';
 
 export const MobileBottomNav: React.FC = () => {
   const { pathname } = useLocation();
-  const { theme } = useAppStore();
+  const { theme, lang } = useAppStore();
+  const t = TRANSLATIONS[lang];
   const isLight = theme === 'light';
+
+  const tabs = [
+    { to: '/', label: t.navHome, icon: Home },
+    { to: '/console', label: t.navMap, icon: Map },
+    { to: '/driver', label: t.navDriver, icon: Navigation },
+    { to: '/register', label: t.navRegister, icon: UserCheck },
+    { to: '/admin', label: t.navAdmin, icon: Shield },
+  ];
 
   return (
     <nav
@@ -27,7 +29,7 @@ export const MobileBottomNav: React.FC = () => {
       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
     >
       <div className="grid grid-cols-5 h-16">
-        {MOBILE_TABS.map((tab) => {
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           const active = pathname === tab.to;
           return (
@@ -42,14 +44,10 @@ export const MobileBottomNav: React.FC = () => {
                     : 'text-mist-300 hover:text-white'
               }`}
             >
-              <div
-                className={`px-3 py-1 rounded-pill transition-colors ${
-                  active ? 'bg-saffron-500/15' : ''
-                }`}
-              >
+              <div className={`px-3 py-1 rounded-pill transition-colors ${active ? 'bg-saffron-500/15' : ''}`}>
                 <Icon className="w-4 h-4" />
               </div>
-              <span className="text-[10px] font-mono leading-none">{tab.label}</span>
+              <span className="text-[10px] font-medium leading-none truncate max-w-[64px]">{tab.label}</span>
             </Link>
           );
         })}

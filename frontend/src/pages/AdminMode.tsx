@@ -36,6 +36,7 @@ import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
 import { apiClient } from '../api/client';
 import { AdminTruck, DriverRecord } from '../api/types';
+import { TRANSLATIONS } from '../i18n/translations';
 
 const VDO_NINJA_ID = 'd9BDbAB';
 
@@ -58,15 +59,15 @@ const FALLBACK_TRUCKS: AdminTruck[] = [
     reg: 'AS-01-TR-4401',
     driver: 'Ramesh Bora',
     cargo: 'Cold-Chain Insulin & Vaccines',
-    corridor: 'Guwahati → Silchar (NH-6)',
+    corridor: 'Guwahati â†’ Silchar (NH-6)',
     status: 'Moving',
     speedKmh: 44,
     lat: 25.6812,
     lng: 91.9125,
     dmsStatus: 'Attentive',
     adasStatus: 'Lane Locked',
-    cargoTemp: '4.1°C',
-    signal: '4G · 92%',
+    cargoTemp: '4.1Â°C',
+    signal: '4G Â· 92%',
     mdvrChannels: 4,
     vdoStreamId: VDO_NINJA_ID,
   },
@@ -101,7 +102,8 @@ function createTruckIcon(reg: string, selected: boolean, status: AdminTruck['sta
 }
 
 export default function AdminMode() {
-  const { theme } = useAppStore();
+  const { theme, lang } = useAppStore();
+  const t = TRANSLATIONS[lang];
   const isDark = theme === 'dark';
 
   const [activeTab, setActiveTab] = useState<'live' | 'drivers'>('live');
@@ -190,22 +192,22 @@ export default function AdminMode() {
               <div className="flex items-center gap-2.5">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-pill bg-saffron-500/15 text-saffron-500 font-mono text-[11px] font-semibold">
                   <Cpu className="w-3.5 h-3.5" />
-                  LOGISTICS ADMIN PORTAL
+                  {t.adminBadge}
                 </span>
                 <span className="font-mono text-xs text-mist-300 tabular-nums">{clock} IST</span>
               </div>
               <h1 className="font-display font-bold text-2xl sm:text-3xl mt-1">
-                Fleet GPS, AI MDVR &amp; Driver KYC
+                {t.adminTitle}
               </h1>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
               <div className={`px-3.5 py-2 rounded-card border ${isDark ? 'bg-night-950/80 border-white/10' : 'bg-paper-50 border-ink-900/10'}`}>
-                <p className="font-mono text-[10px] uppercase text-mist-300">Live GPS</p>
+                <p className="font-mono text-[10px] uppercase text-mist-300">{t.adminLiveGps}</p>
                 <p className="font-mono text-sm font-bold text-risk-low">{trucks.length} Trucks</p>
               </div>
               <div className={`px-3.5 py-2 rounded-card border ${isDark ? 'bg-night-950/80 border-white/10' : 'bg-paper-50 border-ink-900/10'}`}>
-                <p className="font-mono text-[10px] uppercase text-mist-300">Registered Drivers</p>
+                <p className="font-mono text-[10px] uppercase text-mist-300">{t.adminDrivers}</p>
                 <p className="font-mono text-sm font-bold text-chakra-500">
                   {drivers.length} ({drivers.filter((d) => d.digilocker_status === 'verified').length} DigiLocker)
                 </p>
@@ -215,7 +217,7 @@ export default function AdminMode() {
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white text-xs font-semibold transition-colors"
               >
                 <UserPlus className="w-4 h-4" />
-                <span>Add Driver</span>
+                <span>{t.adminAddDriver}</span>
               </Link>
             </div>
           </div>
@@ -234,7 +236,7 @@ export default function AdminMode() {
               }`}
             >
               <Video className="w-4 h-4" />
-              <span>Live Fleet GPS &amp; AI MDVR ({trucks.length})</span>
+              <span>{t.adminTabLive} ({trucks.length})</span>
             </button>
 
             <button
@@ -249,7 +251,7 @@ export default function AdminMode() {
               }`}
             >
               <Users className="w-4 h-4" />
-              <span>Driver Registry &amp; DigiLocker KYC ({drivers.length})</span>
+              <span>{t.adminTabDrivers} ({drivers.length})</span>
             </button>
           </div>
         </div>
@@ -309,7 +311,7 @@ export default function AdminMode() {
                           </span>
                         </div>
                         <p className="text-xs text-mist-300 mt-1">
-                          {truck.driver} · {truck.cargo}
+                          {truck.driver} Â· {truck.cargo}
                         </p>
                       </div>
 
@@ -354,7 +356,7 @@ export default function AdminMode() {
                   <span className={`w-2.5 h-2.5 rounded-full ${liveFeedOpen ? 'bg-risk-blocked animate-pulse' : 'bg-mist-300/40'}`} />
                   <Camera className="w-4 h-4 text-saffron-500" />
                   <span className="font-display font-bold text-sm">
-                    AI MDVR Dashcam — {selectedTruck.reg} ({selectedTruck.driver})
+                    AI MDVR Dashcam â€” {selectedTruck.reg} ({selectedTruck.driver})
                   </span>
                 </div>
 
@@ -439,7 +441,7 @@ export default function AdminMode() {
                     <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-black/70 text-always-white font-mono text-[11px] border border-white/15">
                         <span className="w-2 h-2 rounded-full bg-risk-blocked animate-pulse" />
-                        REC · {channel} · {selectedTruck.reg}
+                        REC Â· {channel} Â· {selectedTruck.reg}
                       </span>
                       <span className="px-2.5 py-1 rounded bg-black/70 text-risk-low font-mono text-[11px] border border-white/15">
                         ADAS: {selectedTruck.adasStatus}
@@ -453,10 +455,10 @@ export default function AdminMode() {
                     </div>
                     <div className="space-y-1 max-w-md">
                       <h3 className="font-display font-bold text-lg text-always-white">
-                        {selectedTruck.reg} — AI MDVR Ready
+                        {selectedTruck.reg} â€” AI MDVR Ready
                       </h3>
                       <p className="text-xs text-always-white/70 font-mono">
-                        Driver: {selectedTruck.driver} · Stream ID: {selectedTruck.vdoStreamId}
+                        Driver: {selectedTruck.driver} Â· Stream ID: {selectedTruck.vdoStreamId}
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-3">
@@ -501,7 +503,7 @@ export default function AdminMode() {
                 </div>
                 <div className="flex items-center gap-2">
                   <Signal className="w-3.5 h-3.5 text-risk-low shrink-0" />
-                  <span>MDVR 4CH · {selectedTruck.signal}</span>
+                  <span>MDVR 4CH Â· {selectedTruck.signal}</span>
                 </div>
               </div>
             </div>
@@ -511,10 +513,10 @@ export default function AdminMode() {
               <div className="px-4 py-2.5 border-b border-white/10 flex items-center justify-between">
                 <span className="font-display font-bold text-sm flex items-center gap-2">
                   <MapPin className="w-4 h-4 text-saffron-500" />
-                  Live Fleet GPS Map — NH-6 Corridor
+                  Live Fleet GPS Map â€” NH-6 Corridor
                 </span>
                 <span className="font-mono text-[11px] text-mist-300 tabular-nums">
-                  {selectedTruck.reg} ({selectedTruck.lat.toFixed(3)}°N, {selectedTruck.lng.toFixed(3)}°E)
+                  {selectedTruck.reg} ({selectedTruck.lat.toFixed(3)}Â°N, {selectedTruck.lng.toFixed(3)}Â°E)
                 </span>
               </div>
               <div className="h-[300px] w-full relative">
@@ -534,7 +536,7 @@ export default function AdminMode() {
                       <Popup>
                         <div className="text-xs font-sans space-y-1">
                           <p className="font-bold">{truck.reg}</p>
-                          <p>{truck.driver} · {truck.speedKmh} km/h</p>
+                          <p>{truck.driver} Â· {truck.speedKmh} km/h</p>
                           <button
                             type="button"
                             onClick={() => handleOpenLiveDashcam(truck)}
@@ -564,7 +566,7 @@ export default function AdminMode() {
                 type="text"
                 value={driverSearch}
                 onChange={(e) => setDriverSearch(e.target.value)}
-                placeholder="Search by driver name, truck no., license, or company…"
+                placeholder="Search by driver name, truck no., license, or companyâ€¦"
                 className={`w-full pl-10 pr-4 py-2.5 rounded-card border text-sm focus:outline-none focus:ring-2 focus:ring-chakra-500 ${
                   isDark ? 'bg-night-900 border-white/15 text-white' : 'bg-white border-ink-900/15 text-ink-900'
                 }`}

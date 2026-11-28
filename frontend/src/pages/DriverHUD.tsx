@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   Mic,
   Volume2,
@@ -13,35 +13,21 @@ import {
   PhoneCall,
   Navigation,
   ShieldCheck,
-  Languages,
   MapPin,
   OctagonAlert,
+  Share2,
+  Check,
+  ArrowRight,
+  Route,
 } from 'lucide-react';
 import { AppHeader } from '../components/layout/AppHeader';
 import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { useAppStore } from '../store/useAppStore';
 import { apiClient } from '../api/client';
-import { WeatherStop } from '../api/types';
-
-type Lang = 'hi' | 'en';
-
-function formatWeatherCondition(raw: string, lang: Lang): string {
-  const key = raw.toLowerCase().replace(/_/g, ' ');
-  if (key.includes('heavy') || key.includes('storm') || key.includes('thunder')) {
-    return lang === 'hi' ? 'तेज़ बारिश' : 'Heavy Rain';
-  }
-  if (key.includes('rain') || key.includes('shower') || key.includes('drizzle')) {
-    return lang === 'hi' ? 'हल्की बारिश' : 'Light Rain';
-  }
-  if (key.includes('fog') || key.includes('mist')) {
-    return lang === 'hi' ? 'घना कोहरा' : 'Dense Fog';
-  }
-  if (key.includes('cloud')) {
-    return lang === 'hi' ? 'बादल छाए हैं' : 'Cloudy';
-  }
-  return lang === 'hi' ? 'मौसम साफ़' : 'Clear Sky';
-}
+import { Place, RouteMode, WeatherStop } from '../api/types';
+import { LANGUAGES, TRANSLATIONS, formatWeatherLocalized } from '../i18n/translations';
+import { speakText, stopSpeaking } from '../utils/speech';
 
 const FALLBACK_STOPS: WeatherStop[] = [
   { place: 'Guwahati', elev: '55m', temp: 31, cond: 'clear', rain_mm: 0, wind_kmh: 10, vis: '8 km', status: 'low' },
@@ -50,113 +36,94 @@ const FALLBACK_STOPS: WeatherStop[] = [
   { place: 'Silchar', elev: '25m', temp: 28, cond: 'clear', rain_mm: 1, wind_kmh: 8, vis: '10 km', status: 'low' },
 ];
 
-export default function DriverHUD() {
-  const { theme, setVoiceAgentOpen } = useAppStore();
-  const isDark = theme === 'dark';
+const FALLBACK_PLACES: Place[] = [
+  { id: 'guwahati', name: 'Guwahati', code: 'GAU', lat: 26.1445, lon: 91.7362, elevation_m: 55 },
+  { id: 'nongpoh', name: 'Nongpoh', code: 'NGP', lat: 25.9032, lon: 91.8812, elevation_m: 485 },
+  { id: 'umiam', name: 'Umiam', code: 'UMI', lat: 25.6548, lon: 91.8842, elevation_m: 1020 },
+  { id: 'shillong', name: 'Shillong', code: 'SHL', lat: 25.5788, lon: 91.8933, elevation_m: 1525 },
+  { id: 'jowai', name: 'Jowai', code: 'JOW', lat: 25.4452, lon: 92.1978, elevation_m: 1380 },
+  { id: 'silchar', name: 'Silchar', code: 'SIL', lat: 24.8333, lon: 92.7789, elevation_m: 25 },
+];
 
-  const [lang, setLang] = useState<Lang>('hi');
+export default function DriverHUD() {
+  const navigate = useNavigate();
+  const { theme, lang, setLang, setVoiceAgentOpen, configureTrip, addToast } = useAppStore();
+  const isDark = theme === 'dark';
+  const t = TRANSLATIONS[lang];
+
   const [speaking, setSpeaking] = useState(false);
   const [stops, setStops] = useState<WeatherStop[]>(FALLBACK_STOPS);
+  const [places, setPlaces] = useState<Place[]>(FALLBACK_PLACES);
+
+  // Manual Trip Planner state
+  const [tripFrom, setTripFrom] = useState('guwahati');
+  const [tripTo, setTripTo] = useState('silchar');
+  const [tripMode, setTripMode] = useState<RouteMode>('safest');
+  const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [gpsShared, setGpsShared] = useState(false);
 
   useEffect(() => {
     apiClient.getWeather().then((res) => {
-      if (res && res.length > 0) {
-        setStops(res.slice(0, 4));
+      if (res && res.length > 0) setStops(res.slice(0, 4));
+    });
+    apiClient.getPlaces().then((res) => {
+      if (res && res.length >= 2) {
+        setPlaces(res);
+        setTripFrom(res.find((p) => p.id === 'guwahati')?.id || res[0].id);
+        setTripTo(res.find((p) => p.id === 'silchar')?.id || res[res.length - 1].id);
       }
     });
+    return () => stopSpeaking();
   }, []);
 
   const hasBlock = stops.some((s) => s.status === 'blocked');
   const hasRain = stops.some((s) => s.status === 'high' || s.rain_mm >= 10);
 
-  const speakGuidance = useCallback(() => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    window.speechSynthesis.cancel();
+  const originName = places.find((p) => p.id === tripFrom)?.name || tripFrom;
+  const destName = places.find((p) => p.id === tripTo)?.name || tripTo;
 
-    const text =
-      lang === 'hi'
-        ? hasBlock
-          ? 'ध्यान दें। आगे जोवाई के पास रास्ता बंद है। कृपया सुरक्षित बाईपास रास्ता लें और 38 की स्पीड से धीरे चलें। अगला पेट्रोल पंप और ढाबा 11 किलोमीटर आगे नोंगपोह में है।'
-          : 'आगे शिलॉन्ग पहाड़ी पर बारिश और कोहरा है। कृपया 38 की स्पीड से धीरे चलें और हेडलाइट चालू रखें। सिलचर पहुंचने में 4 घंटे 29 मिनट लगेंगे।'
-        : hasBlock
-          ? 'Attention driver. Road ahead near Jowai is blocked. Follow the safe bypass route and drive slowly at 38 kilometers per hour. Next fuel and rest stop is 11 kilometers ahead at Nongpoh.'
-          : 'Rain and mist ahead near Shillong hills. Please drive slowly at 38 kilometers per hour with headlights on. Safe arrival time to Silchar is 4 hours 29 minutes.';
-
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
-    utter.rate = 0.92;
-    utter.onstart = () => setSpeaking(true);
-    utter.onend = () => setSpeaking(false);
-    utter.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(utter);
-  }, [lang, hasBlock]);
-
-  useEffect(() => {
-    return () => {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
-
-  const t = {
-    hi: {
-      badge: 'ड्राइवर साथी · NH-6',
-      routeTitle: 'गुवाहाटी  →  सिलचर',
-      routeSub: 'सुरक्षित बाईपास चालू है',
-      signalTitle: hasBlock
-        ? 'आगे रास्ता बंद है — बाईपास लें'
-        : hasRain
-          ? 'आगे बारिश है — धीरे चलें'
-          : 'रास्ता बिल्कुल साफ़ है',
-      signalSub: hasBlock
-        ? 'जोवाई के पास पहाड़ी मलबा · सुरक्षित रास्ता सेट है'
-        : hasRain
-          ? 'शिलॉन्ग पहाड़ी पर बारिश और कोहरा · फॉग लाइट जलाएं'
-          : 'गुवाहाटी से सिलचर तक सुरक्षित यात्रा करें',
-      listenBtn: speaking ? 'बोल रहा है…' : 'आवाज़ में सुनें',
-      speedLabel: 'सही स्पीड',
-      speedHint: 'पहाड़ पर धीरे चलें',
-      timeLabel: 'पहुंचने का समय',
-      timeHint: 'सिलचर तक',
-      stopLabel: 'अगला ढाबा / पेट्रोल',
-      stopHint: 'नोंगपोह पड़ाव',
-      talkTitle: 'बोलकर पूछें — सारथी',
-      talkSub: 'टाइप करने की ज़रूरत नहीं · बस दबाएं और बोलें',
-      weatherTitle: 'आगे रास्ते का मौसम',
-      reportBtn: 'रास्ता खराब / जाम बताएं',
-      mapBtn: 'पूरा नक्शा देखें',
-      sosBtn: 'इमरजेंसी मदद (112)',
+  const speakGuidance = useCallback(
+    (customText?: string) => {
+      const msg =
+        customText ||
+        `${t.signalTitle}. ${t.signalSub} ${t.safeSpeed}: 38 km/h. ${t.nextRest}: 11 km, ${t.nongpohStop}.`;
+      speakText(msg, lang, {
+        onStart: () => setSpeaking(true),
+        onEnd: () => setSpeaking(false),
+      });
     },
-    en: {
-      badge: 'DRIVER COMPANION · NH-6',
-      routeTitle: 'Guwahati  →  Silchar',
-      routeSub: 'Safe bypass route active',
-      signalTitle: hasBlock
-        ? 'Road Blocked Ahead — Take Bypass'
-        : hasRain
-          ? 'Rain Ahead — Drive Slowly'
-          : 'Road Ahead Is Clear',
-      signalSub: hasBlock
-        ? 'Landslide near Jowai · Safe alternate is locked in'
-        : hasRain
-          ? 'Rain & fog on Shillong hills · Keep fog lamps on'
-          : 'Safe passage confirmed from Guwahati to Silchar',
-      listenBtn: speaking ? 'Speaking…' : 'Listen Aloud',
-      speedLabel: 'Safe Speed',
-      speedHint: 'Wet mountain road',
-      timeLabel: 'Time Left',
-      timeHint: 'To Silchar',
-      stopLabel: 'Next Fuel & Rest',
-      stopHint: 'Nongpoh Layby',
-      talkTitle: 'Tap & Speak to Sarathi',
-      talkSub: 'No typing needed · Ask in Hindi or English',
-      weatherTitle: 'Weather Ahead on Your Road',
-      reportBtn: 'Report Road Block',
-      mapBtn: 'Open Full Map',
-      sosBtn: 'Emergency Help (112)',
-    },
-  }[lang];
+    [t, lang]
+  );
+
+  const handleOpenDisclaimer = () => {
+    setShowDisclaimer(true);
+    // Speak immediate pre-trip voice suggestion for the chosen trip!
+    const briefing = `${t.disclaimerTitle}. ${originName} to ${destName}. ${t.signalTitle}. ${t.disclaimerCheck2}`;
+    speakGuidance(briefing);
+  };
+
+  const handleConfirmTrip = async () => {
+    setShowDisclaimer(false);
+    await configureTrip(tripFrom, tripTo, tripMode);
+    addToast({
+      id: `trip-${Date.now()}`,
+      type: 'reroute',
+      title: `${originName} → ${destName}`,
+      message: `${t.signalTitle} · ${t.safeSpeed}: 38 km/h`,
+      timestamp: 'Just now',
+      severity: hasBlock ? 'critical' : hasRain ? 'warning' : 'success',
+    });
+    navigate(`/console?origin=${encodeURIComponent(tripFrom)}&destination=${encodeURIComponent(tripTo)}&mode=${tripMode}&trip=1`);
+  };
+
+  const handleShareGps = () => {
+    const text = `SOS / DISHA Live Driver Location: NH-6 (${originName} -> ${destName}), 25.5788°N, 91.8933°E`;
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(text).catch(() => {});
+    }
+    setGpsShared(true);
+    setTimeout(() => setGpsShared(false), 3000);
+  };
 
   const signalBg = hasBlock
     ? 'bg-risk-blocked border-risk-blocked'
@@ -165,110 +132,208 @@ export default function DriverHUD() {
       : 'bg-risk-low border-risk-low';
 
   return (
-    <div className={`min-h-screen flex flex-col pb-24 sm:pb-10 ${isDark ? 'bg-night-950 text-white' : 'bg-paper-50 text-ink-900'}`}>
+    <div className={`min-h-screen flex flex-col pb-24 sm:pb-12 ${isDark ? 'bg-night-950 text-white' : 'bg-paper-50 text-ink-900'}`}>
       <AppHeader />
       <VoiceAgentHUD />
 
       <div className="max-w-3xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-5">
-        {/* Top Row: Simple Route Title + Big Hindi/English Switch */}
-        <div className="flex items-center justify-between gap-3">
+        {/* 5-Language Instant Pill Bar (Always Visible & Thumb-Friendly for Drivers) */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <p className="font-mono text-xs font-semibold text-saffron-500">{t.badge}</p>
+            <p className="font-mono text-xs font-semibold text-saffron-500">{t.driverBadge}</p>
             <h1 className="font-display font-extrabold text-2xl sm:text-3xl tracking-tight mt-0.5">
-              {t.routeTitle}
+              {t.driverTitle}
             </h1>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setLang(lang === 'hi' ? 'en' : 'hi')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-pill border font-semibold text-sm shrink-0 shadow-sm transition-colors ${
-              isDark
-                ? 'bg-night-900 border-white/15 text-white hover:border-saffron-500'
-                : 'bg-white border-ink-900/15 text-ink-900 hover:border-saffron-500'
-            }`}
-          >
-            <Languages className="w-4 h-4 text-saffron-500" />
-            <span>{lang === 'hi' ? 'English' : 'हिंदी'}</span>
-          </button>
+          <div className="flex flex-wrap gap-1.5">
+            {LANGUAGES.map((l) => (
+              <button
+                key={l.code}
+                type="button"
+                onClick={() => setLang(l.code)}
+                className={`px-3 py-1.5 rounded-pill text-xs font-bold border transition-all ${
+                  lang === l.code
+                    ? 'bg-saffron-500 border-saffron-500 text-always-white shadow-sm'
+                    : isDark
+                      ? 'bg-night-900 border-white/15 text-mist-300 hover:text-white'
+                      : 'bg-white border-ink-900/15 text-ink-900/75 hover:text-ink-900'
+                }`}
+              >
+                {l.native}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* 1. ONE GIANT TRAFFIC-LIGHT SIGNAL BANNER + LISTEN ALOUD */}
-        <div className={`rounded-[22px] border p-5 sm:p-6 text-always-white shadow-panel space-y-4 ${signalBg}`}>
-          <div className="flex items-start gap-4">
-            <div className="w-14 h-14 rounded-2xl bg-black/20 flex items-center justify-center shrink-0">
-              {hasBlock ? (
-                <OctagonAlert className="w-8 h-8 text-always-white" />
-              ) : hasRain ? (
-                <CloudRain className="w-8 h-8 text-always-white" />
-              ) : (
-                <ShieldCheck className="w-8 h-8 text-always-white" />
-              )}
+        {/* 1. MANUAL TRIP PLANNER → CONFIGURES LIVE CONSOLE */}
+        <div
+          className={`rounded-[22px] border p-5 sm:p-6 shadow-panel space-y-4 ${
+            isDark ? 'bg-night-900 border-white/15' : 'bg-white border-ink-900/12'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display font-bold text-lg flex items-center gap-2">
+              <Route className="w-5 h-5 text-saffron-500" />
+              <span>{t.planTripTitle}</span>
+            </h2>
+            <span className="font-mono text-xs text-risk-low font-semibold">NH-6 Live</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold mb-1.5 text-mist-300">{t.fromLabel}</label>
+              <select
+                value={tripFrom}
+                onChange={(e) => setTripFrom(e.target.value)}
+                className={`w-full px-4 py-3.5 rounded-card border text-sm font-bold focus:outline-none focus:ring-2 focus:ring-saffron-500 ${
+                  isDark ? 'bg-night-950 border-white/15 text-white' : 'bg-paper-50 border-ink-900/15 text-ink-900'
+                }`}
+              >
+                {places.map((p) => (
+                  <option key={p.id} value={p.id} className={isDark ? 'bg-night-950 text-white' : 'bg-white text-ink-900'}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
+              </select>
             </div>
-            <div className="space-y-1 flex-1">
-              <h2 className="font-display font-extrabold text-xl sm:text-2xl leading-snug text-always-white">
-                {t.signalTitle}
-              </h2>
-              <p className="text-sm text-always-white/90 leading-relaxed">{t.signalSub}</p>
+
+            <div>
+              <label className="block text-xs font-bold mb-1.5 text-mist-300">{t.toLabel}</label>
+              <select
+                value={tripTo}
+                onChange={(e) => setTripTo(e.target.value)}
+                className={`w-full px-4 py-3.5 rounded-card border text-sm font-bold focus:outline-none focus:ring-2 focus:ring-saffron-500 ${
+                  isDark ? 'bg-night-950 border-white/15 text-white' : 'bg-paper-50 border-ink-900/15 text-ink-900'
+                }`}
+              >
+                {places.map((p) => (
+                  <option key={p.id} value={p.id} className={isDark ? 'bg-night-950 text-white' : 'bg-white text-ink-900'}>
+                    {p.name} ({p.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Simple 3-Way Route Choice */}
+          <div>
+            <p className="text-xs font-bold mb-2 text-mist-300">{t.routePrefLabel}</p>
+            <div className="grid grid-cols-3 gap-2">
+              {(
+                [
+                  { id: 'safest', label: t.prefSafest },
+                  { id: 'compare', label: t.prefBalanced },
+                  { id: 'fastest', label: t.prefFastest },
+                ] as const
+              ).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setTripMode(m.id)}
+                  className={`py-2.5 px-2 rounded-card border text-xs sm:text-sm font-bold transition-all ${
+                    tripMode === m.id
+                      ? 'bg-chakra-500 border-chakra-500 text-always-white shadow-card'
+                      : isDark
+                        ? 'bg-night-950 border-white/10 text-mist-300'
+                        : 'bg-paper-50 border-ink-900/10 text-ink-900/75'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
           </div>
 
           <button
             type="button"
-            onClick={speakGuidance}
-            className="w-full py-3.5 px-5 rounded-card bg-black/25 hover:bg-black/35 border border-white/25 text-always-white font-bold text-base flex items-center justify-center gap-2.5 transition-colors"
+            onClick={handleOpenDisclaimer}
+            className="w-full py-4 px-5 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white font-display font-bold text-base flex items-center justify-center gap-2 shadow-card transition-colors"
           >
-            <Volume2 className={`w-5 h-5 ${speaking ? 'animate-pulse' : ''}`} />
-            <span>{t.listenBtn}</span>
+            <Navigation className="w-5 h-5" />
+            <span>{t.startTripBtn}</span>
+            <ArrowRight className="w-5 h-5" />
           </button>
         </div>
 
-        {/* 2. GIANT ONE-TAP SARATHI VOICE BUTTON (ZERO TYPING) */}
+        {/* 2. TRAFFIC-LIGHT STATUS + VOICE READOUT */}
+        <div className={`rounded-[22px] border p-5 text-always-white shadow-panel space-y-4 ${signalBg}`}>
+          <div className="flex items-start gap-3.5">
+            <div className="w-12 h-12 rounded-2xl bg-black/20 flex items-center justify-center shrink-0">
+              {hasBlock ? (
+                <OctagonAlert className="w-7 h-7 text-always-white" />
+              ) : hasRain ? (
+                <CloudRain className="w-7 h-7 text-always-white" />
+              ) : (
+                <ShieldCheck className="w-7 h-7 text-always-white" />
+              )}
+            </div>
+            <div className="space-y-1 flex-1">
+              <h2 className="font-display font-extrabold text-xl leading-snug text-always-white">
+                {hasBlock ? t.signalBlocked : hasRain ? t.signalRain : t.signalClear}
+              </h2>
+              <p className="text-sm text-always-white/90">
+                {hasBlock ? t.signalBlockedSub : hasRain ? t.signalRainSub : t.signalClearSub}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => speakGuidance()}
+            className="w-full py-3 px-4 rounded-card bg-black/25 hover:bg-black/35 border border-white/25 text-always-white font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+          >
+            <Volume2 className={`w-5 h-5 ${speaking ? 'animate-pulse' : ''}`} />
+            <span>{speaking ? t.speakingNow : t.listenAloud}</span>
+          </button>
+        </div>
+
+        {/* 3. GIANT SARATHI HANDS-FREE VOICE BUTTON */}
         <button
           type="button"
           onClick={() => setVoiceAgentOpen(true)}
-          className="w-full p-5 rounded-[22px] bg-saffron-500 hover:bg-saffron-600 text-always-white shadow-panel flex items-center gap-4 text-left transition-transform active:scale-[0.99]"
+          className="w-full p-5 rounded-[22px] bg-gradient-to-r from-chakra-500 to-[#1E3699] text-always-white shadow-panel flex items-center gap-4 text-left transition-transform active:scale-[0.99]"
         >
-          <div className="w-14 h-14 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+          <div className="w-14 h-14 rounded-full bg-saffron-500 flex items-center justify-center shrink-0 shadow-lg">
             <Mic className="w-7 h-7 text-always-white" />
           </div>
           <div className="flex-1 min-w-0">
             <p className="font-display font-extrabold text-xl leading-tight text-always-white">
-              {t.talkTitle}
+              {t.talkToSarathi}
             </p>
-            <p className="text-xs sm:text-sm text-always-white/90 mt-1">{t.talkSub}</p>
+            <p className="text-xs sm:text-sm text-always-white/85 mt-1">{t.talkSub}</p>
           </div>
         </button>
 
-        {/* 3. JUST 3 HUGE, EASY-TO-READ NUMBER TILES */}
+        {/* 4. 3 BIG GLANCEABLE TILES */}
         <div className="grid grid-cols-3 gap-3">
-          <div className={`p-4 rounded-[18px] border text-center space-y-1.5 ${isDark ? 'bg-night-900 border-white/10' : 'bg-white border-ink-900/10 shadow-sm'}`}>
+          <div className={`p-4 rounded-[18px] border text-center space-y-1 ${isDark ? 'bg-night-900 border-white/10' : 'bg-white border-ink-900/10 shadow-sm'}`}>
             <Gauge className="w-6 h-6 text-saffron-500 mx-auto" />
             <p className="font-mono font-extrabold text-2xl sm:text-3xl tabular-nums">38</p>
-            <p className="text-xs font-bold leading-tight">{t.speedLabel}</p>
-            <p className="text-[11px] text-mist-300 leading-tight">{t.speedHint}</p>
+            <p className="text-xs font-bold leading-tight">{t.safeSpeed}</p>
+            <p className="text-[11px] text-mist-300 leading-tight">{t.wetMountain}</p>
           </div>
 
-          <div className={`p-4 rounded-[18px] border text-center space-y-1.5 ${isDark ? 'bg-night-900 border-white/10' : 'bg-white border-ink-900/10 shadow-sm'}`}>
+          <div className={`p-4 rounded-[18px] border text-center space-y-1 ${isDark ? 'bg-night-900 border-white/10' : 'bg-white border-ink-900/10 shadow-sm'}`}>
             <Clock className="w-6 h-6 text-chakra-500 mx-auto" />
             <p className="font-mono font-extrabold text-2xl sm:text-3xl tabular-nums">4h 29m</p>
-            <p className="text-xs font-bold leading-tight">{t.timeLabel}</p>
-            <p className="text-[11px] text-mist-300 leading-tight">{t.timeHint}</p>
+            <p className="text-xs font-bold leading-tight">{t.timeLeft}</p>
+            <p className="text-[11px] text-mist-300 leading-tight truncate">{destName}</p>
           </div>
 
-          <div className={`p-4 rounded-[18px] border text-center space-y-1.5 ${isDark ? 'bg-night-900 border-white/10' : 'bg-white border-ink-900/10 shadow-sm'}`}>
+          <div className={`p-4 rounded-[18px] border text-center space-y-1 ${isDark ? 'bg-night-900 border-white/10' : 'bg-white border-ink-900/10 shadow-sm'}`}>
             <Fuel className="w-6 h-6 text-risk-low mx-auto" />
             <p className="font-mono font-extrabold text-2xl sm:text-3xl tabular-nums">11 km</p>
-            <p className="text-xs font-bold leading-tight">{t.stopLabel}</p>
-            <p className="text-[11px] text-mist-300 leading-tight">{t.stopHint}</p>
+            <p className="text-xs font-bold leading-tight">{t.nextRest}</p>
+            <p className="text-[11px] text-mist-300 leading-tight">{t.nongpohStop}</p>
           </div>
         </div>
 
-        {/* 4. SIMPLE VISUAL WEATHER CARDS (NO JARGON, BIG ICONS) */}
+        {/* 5. SIMPLE LIVE WEATHER CARDS */}
         <div className="space-y-2.5">
           <h3 className="font-display font-bold text-base flex items-center gap-2">
             <MapPin className="w-4 h-4 text-saffron-500" />
-            <span>{t.weatherTitle}</span>
+            <span>{t.weatherAhead}</span>
           </h3>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -286,7 +351,7 @@ export default function DriverHUD() {
               return (
                 <div
                   key={stop.place}
-                  className={`p-3.5 rounded-[16px] border space-y-2 ${
+                  className={`p-3.5 rounded-[16px] border space-y-1.5 ${
                     isAlert
                       ? 'border-risk-high/50 bg-risk-high/10'
                       : isDark
@@ -300,7 +365,7 @@ export default function DriverHUD() {
                   </div>
                   <p className="font-mono font-bold text-xl tabular-nums">{stop.temp}°C</p>
                   <p className="text-xs font-medium text-mist-300 leading-tight">
-                    {formatWeatherCondition(stop.cond, lang)}
+                    {formatWeatherLocalized(stop.cond, t)}
                   </p>
                 </div>
               );
@@ -308,41 +373,119 @@ export default function DriverHUD() {
           </div>
         </div>
 
-        {/* 5. 3 BIG THUMB-FRIENDLY DRIVER ACTION BUTTONS */}
+        {/* 6. SOS & QUICK EMERGENCY HELP PANEL */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-          <Link
-            to="/report"
-            className={`p-4 rounded-[16px] border font-bold text-sm flex items-center justify-center gap-2.5 transition-colors ${
-              isDark
-                ? 'bg-night-900 border-white/15 hover:border-saffron-500'
-                : 'bg-white border-ink-900/15 hover:border-saffron-500 shadow-sm'
-            }`}
-          >
-            <AlertTriangle className="w-5 h-5 text-saffron-500 shrink-0" />
-            <span>{t.reportBtn}</span>
-          </Link>
-
-          <Link
-            to="/console"
-            className={`p-4 rounded-[16px] border font-bold text-sm flex items-center justify-center gap-2.5 transition-colors ${
-              isDark
-                ? 'bg-night-900 border-white/15 hover:border-chakra-500'
-                : 'bg-white border-ink-900/15 hover:border-chakra-500 shadow-sm'
-            }`}
-          >
-            <Navigation className="w-5 h-5 text-chakra-500 shrink-0" />
-            <span>{t.mapBtn}</span>
-          </Link>
-
           <a
             href="tel:112"
-            className="p-4 rounded-[16px] bg-risk-blocked/15 hover:bg-risk-blocked/25 border border-risk-blocked/40 text-risk-blocked font-bold text-sm flex items-center justify-center gap-2.5 transition-colors"
+            className="p-4 rounded-[16px] bg-risk-blocked text-always-white font-bold text-sm flex items-center justify-center gap-2 shadow-card hover:opacity-95 transition-opacity"
           >
             <PhoneCall className="w-5 h-5 shrink-0" />
-            <span>{t.sosBtn}</span>
+            <span>{t.sosPolice}</span>
           </a>
+
+          <a
+            href="tel:1033"
+            className="p-4 rounded-[16px] bg-risk-blocked/15 hover:bg-risk-blocked/25 border border-risk-blocked/40 text-risk-blocked font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+          >
+            <PhoneCall className="w-5 h-5 shrink-0" />
+            <span>{t.sosHighway}</span>
+          </a>
+
+          <button
+            type="button"
+            onClick={handleShareGps}
+            className={`p-4 rounded-[16px] border font-bold text-sm flex items-center justify-center gap-2 transition-colors ${
+              gpsShared
+                ? 'bg-risk-low/15 border-risk-low/50 text-risk-low'
+                : isDark
+                  ? 'bg-night-900 border-white/15 hover:border-saffron-500'
+                  : 'bg-white border-ink-900/15 hover:border-saffron-500 shadow-sm'
+            }`}
+          >
+            {gpsShared ? <Check className="w-5 h-5 shrink-0" /> : <Share2 className="w-5 h-5 text-saffron-500 shrink-0" />}
+            <span>{gpsShared ? t.gpsCopied : t.shareGps}</span>
+          </button>
         </div>
+
+        <Link
+          to="/report"
+          className={`w-full p-3.5 rounded-[16px] border font-semibold text-sm flex items-center justify-center gap-2 transition-colors ${
+            isDark
+              ? 'bg-night-900/70 border-white/10 hover:border-saffron-500'
+              : 'bg-white border-ink-900/10 hover:border-saffron-500'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 text-saffron-500" />
+          <span>{t.reportHazard}</span>
+        </Link>
       </div>
+
+      {/* PRE-TRIP SAFETY DISCLAIMER + VOICE BRIEFING MODAL */}
+      {showDisclaimer && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.disclaimerTitle}
+        >
+          <div
+            className={`w-full max-w-lg rounded-[24px] border p-6 shadow-2xl space-y-5 ${
+              isDark ? 'bg-night-900 border-white/15 text-white' : 'bg-white border-ink-900/15 text-ink-900'
+            }`}
+          >
+            <div className="flex items-start gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-saffron-500/15 border border-saffron-500/40 flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-6 h-6 text-saffron-500" />
+              </div>
+              <div>
+                <p className="font-mono text-xs text-saffron-500 font-bold uppercase">
+                  {originName} → {destName}
+                </p>
+                <h3 className="font-display font-extrabold text-xl mt-0.5">{t.disclaimerTitle}</h3>
+              </div>
+            </div>
+
+            <p className="text-sm text-mist-300">{t.disclaimerBody}</p>
+
+            <div className="space-y-2.5 text-sm">
+              {[t.disclaimerCheck1, t.disclaimerCheck2, t.disclaimerCheck3].map((item, idx) => (
+                <div
+                  key={idx}
+                  className={`flex items-start gap-2.5 p-3 rounded-card border ${
+                    isDark ? 'bg-night-950/70 border-white/10' : 'bg-paper-50 border-ink-900/10'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 text-risk-low shrink-0 mt-0.5" />
+                  <span>{item}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeaking();
+                  setShowDisclaimer(false);
+                }}
+                className={`px-5 py-3.5 rounded-card border font-semibold text-sm ${
+                  isDark ? 'border-white/15 bg-night-950' : 'border-ink-900/15 bg-paper-50'
+                }`}
+              >
+                {t.disclaimerCancel}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmTrip}
+                className="flex-1 py-3.5 px-5 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white font-bold text-sm flex items-center justify-center gap-2 shadow-card"
+              >
+                <Navigation className="w-4 h-4" />
+                <span>{t.disclaimerConfirm}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <MobileBottomNav />
     </div>

@@ -1,53 +1,93 @@
-import { useEffect, useRef, useState } from 'react';
-import { X, Mic, Volume2, Globe, Radio, ShieldAlert } from 'lucide-react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { X, Mic, Volume2, Radio, ShieldAlert, RotateCcw } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { apiClient } from '../../api/client';
+import { AppLang, LANGUAGES, TRANSLATIONS } from '../../i18n/translations';
+import { createSpeechRecognizer, speakText, stopSpeaking, SpeechRecognitionLike } from '../../utils/speech';
 
-interface VoiceCommand {
+interface QuickPrompt {
   id: string;
-  labelEn: string;
-  labelHi: string;
-  replyEn: string;
-  replyHi: string;
   tag: string;
+  labels: Record<AppLang, string>;
+  replies: Record<AppLang, string>;
 }
 
-const VOICE_COMMANDS: VoiceCommand[] = [
+const QUICK_PROMPTS: QuickPrompt[] = [
   {
     id: 'route',
-    labelEn: 'Is NH-06 to Silchar safe right now?',
-    labelHi: 'क्या सिलचर का NH-06 रास्ता सुरक्षित है?',
-    replyEn: 'NH-06 is blocked at Jowai Km 142 due to slope mudflow. Switching you to NH-306 Northern Bypass — +14 min, zero landslide exposure.',
-    replyHi: 'जोवाई किमी 142 पर भूस्खलन के कारण NH-06 बंद है। आपको NH-306 उत्तरी बाईपास पर मोड़ा जा रहा है — केवल 14 मिनट अतिरिक्त।',
-    tag: 'REROUTE ADVISORY',
+    tag: 'SAFE ROUTE',
+    labels: {
+      en: 'Is the road to Silchar safe right now?',
+      hi: 'क्या सिलचर का रास्ता सुरक्षित है?',
+      as: 'শিলচৰৰ ৰাস্তা এতিয়া নিৰাপদ নে?',
+      bn: 'শিলচরের রাস্তা এখন নিরাপদ কি?',
+      ne: 'सिलचरको सडक अहिले सुरक्षित छ?',
+    },
+    replies: {
+      en: 'NH-6 has monsoon caution ahead. Keep 38 km/h and follow the verified safe Shillong bypass.',
+      hi: 'NH-6 पर आगे बारिश और पहाड़ी सतर्कता है। कृपया 38 की स्पीड रखें और सुरक्षित बाईपास रास्ता लें।',
+      as: 'NH-6 পথত আগত বৰষুণ আছে। ৩৮ কিমি/ঘণ্টা গতিত লাহে চলাওক আৰু নিৰাপদ বাইপাছ লওক।',
+      bn: 'NH-6 রাস্তায় সামনে বৃষ্টি আছে। ৩৮ কিমি/ঘণ্টা গতিতে চালান এবং নিরাপদ বাইপাস নিন।',
+      ne: 'NH-6 मा अगाडि वर्षा र सावधानी छ। ३८ किमी/घण्टामा चलाउनुहोस् र सुरक्षित बाइपास लिनुहोस्।',
+    },
   },
   {
     id: 'weather',
-    labelEn: 'Check rain & visibility ahead',
-    labelHi: 'आगे बारिश और कोहरे की स्थिति बताओ',
-    replyEn: 'Heavy rain at 48 mm/h over Shillong–Sohra ridge for the next 90 minutes. Visibility 45 m — hold 35 km/h with fog lamps on.',
-    replyHi: 'शिलॉन्ग-सोहरा पहाड़ी पर अगले 90 मिनट भारी बारिश (48 मिमी/घंटा) और कोहरा है। कृपया गति 35 किमी/घंटा रखें।',
-    tag: 'WEATHER & VISIBILITY',
+    tag: 'WEATHER',
+    labels: {
+      en: 'How is the rain and fog ahead?',
+      hi: 'आगे बारिश और कोहरा कैसा है?',
+      as: 'আগত বৰষুণ আৰু কুঁৱলী কেনেকুৱা?',
+      bn: 'সামনে বৃষ্টি ও কুয়াশা কেমন?',
+      ne: 'अगाडि वर्षा र कुहिरो कस्तो छ?',
+    },
+    replies: {
+      en: 'Rain and mist near Shillong hills. Turn on fog lamps and hold 35 km/h on hairpin curves.',
+      hi: 'शिलॉन्ग पहाड़ी पर बारिश और कोहरा है। फॉग लाइट जलाएं और मोड़ पर 35 की स्पीड रखें।',
+      as: 'শ্বিলং পাহাৰত বৰষুণ আৰু কুঁৱলী আছে। ফগ লাইট জ্বলাওক আৰু ৩৫ গতিত চলাওক।',
+      bn: 'শিলং পাহাড়ে বৃষ্টি ও কুয়াশা আছে। ফগ লাইট জ্বালান এবং ৩৫ গতিতে চালান।',
+      ne: 'शिलङ पहाडमा वर्षा र कुहिरो छ। फग लाइट बाल्नुहोस् र ३५ को गतिमा चलाउनुहोस्।',
+    },
   },
   {
     id: 'layby',
-    labelEn: 'Nearest safe halt & diesel stop',
-    labelHi: 'नजदीकी सुरक्षित पड़ाव कहाँ है?',
-    replyEn: 'Nongpoh Highway Layby is 11.4 km ahead on stable flat ground. Fuel, hot meals, and medical aid station confirmed open.',
-    replyHi: 'नोंगपोह हाईवे पड़ाव 11.4 किमी आगे समतल सुरक्षित भूमि पर है। ईंधन और चिकित्सा सुविधा उपलब्ध है।',
-    tag: 'SAFE SHELTER',
+    tag: 'FUEL & REST',
+    labels: {
+      en: 'Where is the nearest fuel & rest stop?',
+      hi: 'नजदीकी पेट्रोल पंप और ढाबा कहाँ है?',
+      as: 'ওচৰৰ পেট্ৰল পাম্প আৰু ধাবা ক’ত আছে?',
+      bn: 'কাছের পেট্রল পাম্প ও ধাবা কোথায়?',
+      ne: 'नजिकको पेट्रोल पम्प र विश्राम कहाँ छ?',
+    },
+    replies: {
+      en: 'Nongpoh Highway Layby is 11 km ahead on flat safe ground with diesel, meals, and first aid.',
+      hi: 'नोंगपोह हाईवे पड़ाव 11 किलोमीटर आगे समतल सुरक्षित जगह पर है। डीज़ल, खाना और दवाई उपलब्ध है।',
+      as: 'নংপো হাইৱে বিৰতি স্থল ১১ কিমি আগত আছে। ডিজেল, আহাৰ আৰু চিকিৎসা উপলব্ধ।',
+      bn: 'নংপো হাইওয়ে বিশ্রামস্থল ১১ কিমি সামনে। ডিজেল, খাবার ও প্রাথমিক চিকিৎসা খোলা আছে।',
+      ne: 'नोंगपोह विश्रामस्थल ११ किमी अगाडि सुरक्षित स्थानमा छ। डिजेल र खाना उपलब्ध छ।',
+    },
   },
   {
-    id: 'eta',
-    labelEn: 'Update my arrival ETA',
-    labelHi: 'पहुंचने का समय बताओ',
-    replyEn: 'Revised safe ETA to Silchar Civil Hospital is 4 hours 29 minutes. Dispatcher has been notified automatically.',
-    replyHi: 'सिलचर सिविल अस्पताल पहुंचने का सुरक्षित समय 4 घंटे 29 मिनट है। डिस्पैचर को सूचना भेज दी गई है।',
-    tag: 'DISPATCH SYNC',
+    id: 'sos',
+    tag: 'EMERGENCY',
+    labels: {
+      en: 'How do I call highway emergency help?',
+      hi: 'हाईवे पर इमरजेंसी मदद कैसे बुलाऊं?',
+      as: 'হাইৱেত জৰুৰীকালীন সহায় কেনেকৈ পাম?',
+      bn: 'হাইওয়েতে জরুরি সাহায্য কীভাবে পাব?',
+      ne: 'हाईवेमा आपतकालीन मद्दत कसरी बोलाउने?',
+    },
+    replies: {
+      en: 'Dial 112 for Emergency or 1033 for NHAI Highway Patrol. Your live GPS is shared with fleet admin.',
+      hi: 'इमरजेंसी के लिए 112 या हाईवे मदद के लिए 1033 डायल करें। आपकी लाइव लोकेशन एडमिन के पास है।',
+      as: 'জৰুৰীকালীন ১১২ বা হাইৱে সহায় ১০৩৩ ডায়েল কৰক। আপোনাৰ GPS এডমিনৰ লগত আছে।',
+      bn: 'জরুরি ১১২ বা হাইওয়ে সাহায্য ১০৩৩ ডায়াল করুন। আপনার লাইভ GPS অ্যাডমিনের কাছে আছে।',
+      ne: 'आपतकालीन ११२ वा हाईवे मद्दत १०३३ डायल गर्नुहोस्। तपाईंको GPS एडमिनसँग छ।',
+    },
   },
 ];
 
-const BAR_HEIGHTS = [32, 54, 78, 46, 92, 66, 84, 38, 96, 72, 58, 88, 44, 76, 94, 62, 50, 82, 42, 68];
+const BAR_HEIGHTS = [30, 56, 82, 46, 94, 68, 86, 40, 98, 74, 58, 90, 44, 78, 92, 62, 50, 84, 42, 66];
 
 function WaveformBars({ active, speaking }: { active: boolean; speaking: boolean }) {
   return (
@@ -56,7 +96,7 @@ function WaveformBars({ active, speaking }: { active: boolean; speaking: boolean
         <div
           key={i}
           className={`w-1.5 rounded-full transition-all duration-300 ${
-            speaking ? 'bg-chakra-500' : 'bg-saffron-500'
+            speaking ? 'bg-risk-low' : 'bg-saffron-500'
           }`}
           style={{
             height: active ? `${h}%` : '18%',
@@ -73,139 +113,187 @@ function WaveformBars({ active, speaking }: { active: boolean; speaking: boolean
 }
 
 export function VoiceAgentHUD() {
-  const { isVoiceAgentOpen, voiceStatus, setVoiceAgentOpen, setVoiceStatus } = useAppStore();
-  const [lang, setLang] = useState<'en' | 'hi'>('en');
-  const [activeCmd, setActiveCmd] = useState<VoiceCommand>(VOICE_COMMANDS[0]);
-  const [liveReply, setLiveReply] = useState<{ tag: string; reply: string } | null>(null);
+  const { isVoiceAgentOpen, voiceStatus, setVoiceAgentOpen, setVoiceStatus, lang, setLang } = useAppStore();
+  const t = TRANSLATIONS[lang];
+
+  const [activePrompt, setActivePrompt] = useState<QuickPrompt>(QUICK_PROMPTS[0]);
+  const [replyText, setReplyText] = useState<string>(QUICK_PROMPTS[0].replies[lang]);
+  const [replyTag, setReplyTag] = useState<string>(QUICK_PROMPTS[0].tag);
   const [transcript, setTranscript] = useState<string>('');
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recognizerRef = useRef<SpeechRecognitionLike | null>(null);
 
   useEffect(() => {
-    if (!isVoiceAgentOpen) return;
-    const handleKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-      if (e.code === 'Space' && !isInput) {
-        e.preventDefault();
-        if (voiceStatus === 'idle') {
-          setVoiceStatus('listening');
-        } else {
-          setVoiceStatus('idle');
-        }
+    setReplyText(activePrompt.replies[lang]);
+    setReplyTag(activePrompt.tag);
+  }, [lang, activePrompt]);
+
+  const stopAllAudio = useCallback(() => {
+    stopSpeaking();
+    if (recognizerRef.current) {
+      try {
+        recognizerRef.current.stop();
+      } catch {
+        // ignore
       }
+      recognizerRef.current = null;
+    }
+    setVoiceStatus('idle');
+  }, [setVoiceStatus]);
+
+  useEffect(() => {
+    if (!isVoiceAgentOpen) {
+      stopAllAudio();
+      return;
+    }
+    const handleKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
+        stopAllAudio();
         setVoiceAgentOpen(false);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [isVoiceAgentOpen, voiceStatus, setVoiceAgentOpen, setVoiceStatus]);
+  }, [isVoiceAgentOpen, setVoiceAgentOpen, stopAllAudio]);
 
-  useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
+  const respondAndSpeak = useCallback(
+    async (spokenQuery: string, fallbackReply: string, fallbackTag: string) => {
+      setTranscript(spokenQuery);
+      setVoiceStatus('speaking');
 
-    if (voiceStatus === 'listening') {
-      setTranscript(lang === 'en' ? activeCmd.labelEn : activeCmd.labelHi);
-      timerRef.current = setTimeout(() => {
-        setVoiceStatus('speaking');
-      }, 1500);
-    } else if (voiceStatus === 'speaking') {
-      timerRef.current = setTimeout(() => {
-        setVoiceStatus('idle');
-      }, 5500);
+      // Query live backend /voice/ask (supports en/hi directly; regional languages use localized curated response)
+      let finalReply = fallbackReply;
+      let finalTag = fallbackTag;
+      if (lang === 'en' || lang === 'hi') {
+        const res = await apiClient.askVoice({ prompt: spokenQuery, lang });
+        if (res) {
+          finalReply = res.reply;
+          finalTag = res.tag;
+        }
+      }
+
+      setReplyTag(finalTag);
+      setReplyText(finalReply);
+
+      speakText(finalReply, lang, {
+        onStart: () => setVoiceStatus('speaking'),
+        onEnd: () => setVoiceStatus('idle'),
+      });
+    },
+    [lang, setVoiceStatus]
+  );
+
+  const handleMicToggle = () => {
+    if (voiceStatus !== 'idle') {
+      stopAllAudio();
+      return;
     }
 
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [voiceStatus, activeCmd, lang, setVoiceStatus]);
+    const rec = createSpeechRecognizer(lang);
+    if (!rec) {
+      // Fallback when browser doesn't expose Web SpeechRecognition
+      respondAndSpeak(activePrompt.labels[lang], activePrompt.replies[lang], activePrompt.tag);
+      return;
+    }
 
-  if (!isVoiceAgentOpen) return null;
-
-  const triggerCommand = async (cmd: VoiceCommand) => {
-    setActiveCmd(cmd);
-    const spoken = lang === 'en' ? cmd.labelEn : cmd.labelHi;
-    setTranscript(spoken);
+    recognizerRef.current = rec;
     setVoiceStatus('listening');
-    const backendRes = await apiClient.askVoice({ prompt: spoken, lang });
-    if (backendRes) {
-      setLiveReply({ tag: backendRes.tag, reply: backendRes.reply });
-    } else {
-      setLiveReply(null);
+    setTranscript('');
+
+    rec.onresult = (ev) => {
+      const heard = ev.results?.[0]?.[0]?.transcript || activePrompt.labels[lang];
+      respondAndSpeak(heard, activePrompt.replies[lang], 'SARATHI LIVE');
+    };
+    rec.onerror = () => {
+      respondAndSpeak(activePrompt.labels[lang], activePrompt.replies[lang], activePrompt.tag);
+    };
+    rec.onend = () => {
+      recognizerRef.current = null;
+    };
+
+    try {
+      rec.start();
+    } catch {
+      respondAndSpeak(activePrompt.labels[lang], activePrompt.replies[lang], activePrompt.tag);
     }
   };
+
+  const handleQuickPrompt = (prompt: QuickPrompt) => {
+    setActivePrompt(prompt);
+    respondAndSpeak(prompt.labels[lang], prompt.replies[lang], prompt.tag);
+  };
+
+  if (!isVoiceAgentOpen) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col items-center justify-center px-4 py-16 overflow-y-auto"
-      style={{ background: 'rgba(7,13,31,0.96)', backdropFilter: 'blur(14px)' }}
+      style={{ background: 'rgba(7,13,31,0.97)', backdropFilter: 'blur(16px)' }}
       role="dialog"
       aria-modal="true"
-      aria-label="Sarathi Hands-Free Voice Agent"
+      aria-label="Sarathi Voice Co-Pilot"
     >
-      {/* Top Bar */}
-      <div className="absolute top-0 left-0 right-0 flex items-center justify-between px-5 sm:px-8 py-4 border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <span className="font-display font-bold text-xl text-always-white tracking-tight">DISHA</span>
-          <span className="font-devanagari text-saffron-500 text-lg">सारथी</span>
-          <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-0.5 rounded-pill bg-chakra-500/20 text-always-white border border-chakra-500/40">
-            <Radio className="w-3 h-3 text-saffron-500 animate-pulse" />
-            HANDS-FREE CO-PILOT · UI PREVIEW
-          </span>
+      {/* Top Bar with 5-Language Pills */}
+      <div className="absolute top-0 left-0 right-0 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-8 py-3.5 border-b border-white/10">
+        <div className="flex items-center gap-2.5">
+          <Radio className="w-4 h-4 text-saffron-500 animate-pulse" />
+          <span className="font-display font-bold text-lg text-always-white">DISHA</span>
+          <span className="font-devanagari text-saffron-500 text-base">सारथी</span>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {LANGUAGES.map((l) => (
+            <button
+              key={l.code}
+              type="button"
+              onClick={() => setLang(l.code)}
+              className={`px-2.5 py-1 rounded-pill text-xs font-bold transition-colors ${
+                lang === l.code
+                  ? 'bg-saffron-500 text-always-white'
+                  : 'bg-white/10 text-always-white/80 hover:bg-white/20'
+              }`}
+            >
+              {l.native}
+            </button>
+          ))}
           <button
             type="button"
-            onClick={() => setLang(lang === 'en' ? 'hi' : 'en')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-pill border border-white/15 bg-white/5 hover:bg-white/10 text-always-white text-xs font-mono transition-colors"
-          >
-            <Globe className="w-3.5 h-3.5 text-saffron-500" />
-            <span>{lang === 'en' ? 'English · हिंदी' : 'हिंदी · English'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setVoiceAgentOpen(false)}
-            className="w-9 h-9 flex items-center justify-center rounded-full border border-white/15 hover:bg-white/10 text-always-white transition-colors"
-            aria-label="Close voice agent"
+            onClick={() => {
+              stopAllAudio();
+              setVoiceAgentOpen(false);
+            }}
+            className="ml-1 w-9 h-9 flex items-center justify-center rounded-full border border-white/15 hover:bg-white/10 text-always-white"
+            aria-label="Close voice assistant"
           >
             <X size={16} />
           </button>
         </div>
       </div>
 
-      {/* Central Interactive Orb */}
-      <div className="relative flex items-center justify-center mb-7 mt-4">
+      {/* Central Live Mic Orb */}
+      <div className="relative flex items-center justify-center mb-6 mt-6">
         {voiceStatus !== 'idle' && (
           <>
-            <div
-              className="absolute w-48 h-48 rounded-full border border-saffron-500/25 animate-ping"
-              style={{ animationDuration: '1.8s' }}
-            />
-            <div
-              className="absolute w-56 h-56 rounded-full border border-chakra-500/20 animate-ping"
-              style={{ animationDuration: '2.4s', animationDelay: '0.4s' }}
-            />
+            <div className="absolute w-44 h-44 rounded-full border border-saffron-500/30 animate-ping" style={{ animationDuration: '1.6s' }} />
+            <div className="absolute w-56 h-56 rounded-full border border-risk-low/20 animate-ping" style={{ animationDuration: '2.2s' }} />
           </>
         )}
 
         <button
           type="button"
-          onClick={() => setVoiceStatus(voiceStatus === 'idle' ? 'listening' : 'idle')}
-          className={`w-32 h-32 sm:w-36 sm:h-36 rounded-full flex flex-col items-center justify-center gap-1.5 transition-all duration-300 focus:outline-none focus-visible:ring-4 focus-visible:ring-saffron-500/50 ${
+          onClick={handleMicToggle}
+          className={`w-32 h-32 sm:w-36 sm:h-36 rounded-full flex flex-col items-center justify-center gap-1.5 transition-all duration-300 ${
             voiceStatus === 'idle'
-              ? 'bg-night-800 border-2 border-saffron-500/50 hover:border-saffron-500'
+              ? 'bg-night-800 border-2 border-saffron-500/60 hover:border-saffron-500'
               : voiceStatus === 'listening'
-                ? 'bg-saffron-500/20 border-2 border-saffron-500 scale-105'
-                : 'bg-chakra-500/25 border-2 border-chakra-500 scale-105'
+                ? 'bg-saffron-500/25 border-2 border-saffron-500 scale-105'
+                : 'bg-risk-low/25 border-2 border-risk-low scale-105'
           }`}
-          aria-label={voiceStatus === 'idle' ? 'Start listening' : 'Stop voice agent'}
+          aria-label="Toggle microphone"
         >
           {voiceStatus === 'speaking' ? (
-            <Volume2 size={38} className="text-always-white" />
+            <Volume2 size={40} className="text-always-white animate-pulse" />
           ) : (
-            <Mic size={38} className={`text-saffron-500 ${voiceStatus === 'listening' ? 'animate-pulse' : ''}`} />
+            <Mic size={40} className={`text-saffron-500 ${voiceStatus === 'listening' ? 'animate-pulse' : ''}`} />
           )}
           <span className="font-mono text-[10px] uppercase tracking-widest text-always-white/80">
             {voiceStatus}
@@ -213,62 +301,62 @@ export function VoiceAgentHUD() {
         </button>
       </div>
 
-      {/* Status Subtitle */}
-      <p className="font-mono text-xs text-always-white/75 mb-5 tracking-widest uppercase text-center">
-        {voiceStatus === 'idle' && (lang === 'en' ? 'Tap mic, press Space, or choose a driver prompt below' : 'माइक दबाएं या नीचे ड्राइवर कमांड चुनें')}
-        {voiceStatus === 'listening' && (lang === 'en' ? `Hearing: "${transcript}"` : `सुन रहा हूँ: "${transcript}"`)}
-        {voiceStatus === 'speaking' && (lang === 'en' ? 'Sarathi Driver Guidance Active' : 'सारथी मार्गदर्शक बोल रहा है')}
+      <p className="font-mono text-xs text-always-white/80 mb-4 tracking-wider uppercase text-center">
+        {voiceStatus === 'idle' && t.voiceIdleHint}
+        {voiceStatus === 'listening' && (transcript ? `"${transcript}"` : t.voiceListening)}
+        {voiceStatus === 'speaking' && t.voiceSpeaking}
       </p>
 
-      {/* Deterministic Waveform */}
       <WaveformBars active={voiceStatus !== 'idle'} speaking={voiceStatus === 'speaking'} />
 
-      {/* Spoken Response Card */}
-      <div className="mt-6 w-full max-w-xl px-5 py-4 rounded-panel border border-white/15 bg-white/5">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-saffron-500">
+      {/* Spoken Answer Card with Replay Button */}
+      <div className="mt-5 w-full max-w-xl px-5 py-4 rounded-[18px] border border-white/15 bg-white/5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-saffron-500">
             <ShieldAlert className="w-3.5 h-3.5" />
-            {liveReply?.tag ?? activeCmd.tag}
+            {replyTag}
           </span>
-          <span className="font-mono text-[10px] text-always-white/50">
-            {liveReply ? 'SARATHI LIVE API' : 'NH-06 · SARATHI v1'}
-          </span>
+          <button
+            type="button"
+            onClick={() =>
+              speakText(replyText, lang, {
+                onStart: () => setVoiceStatus('speaking'),
+                onEnd: () => setVoiceStatus('idle'),
+              })
+            }
+            className="inline-flex items-center gap-1 text-[11px] font-mono text-always-white/80 hover:text-saffron-500"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>{t.voiceReplay}</span>
+          </button>
         </div>
-        <p className="font-sans text-sm sm:text-base text-always-white leading-relaxed">
-          {liveReply?.reply ?? (lang === 'en' ? activeCmd.replyEn : activeCmd.replyHi)}
-        </p>
+        <p className="text-sm sm:text-base text-always-white leading-relaxed">{replyText}</p>
       </div>
 
-      {/* Quick Driver Prompt Chips */}
-      <div className="mt-6 w-full max-w-2xl">
-        <p className="font-mono text-[11px] uppercase tracking-wider text-always-white/50 mb-2.5 text-center">
-          Quick driver voice prompts
+      {/* 4 Big Localized Driver Prompt Buttons */}
+      <div className="mt-5 w-full max-w-2xl">
+        <p className="font-mono text-[11px] uppercase tracking-wider text-always-white/55 mb-2.5 text-center">
+          {t.voiceQuickPrompts}
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-          {VOICE_COMMANDS.map((cmd) => {
-            const isSelected = cmd.id === activeCmd.id;
+          {QUICK_PROMPTS.map((item) => {
+            const selected = item.id === activePrompt.id;
             return (
               <button
-                key={cmd.id}
+                key={item.id}
                 type="button"
-                onClick={() => triggerCommand(cmd)}
-                className={`text-left px-4 py-3 rounded-card border text-xs sm:text-sm font-sans transition-colors ${
-                  isSelected
-                    ? 'border-saffron-500 bg-saffron-500/15 text-always-white'
-                    : 'border-white/10 bg-white/5 hover:bg-white/10 text-always-white/85'
+                onClick={() => handleQuickPrompt(item)}
+                className={`text-left px-4 py-3.5 rounded-card border text-sm font-medium transition-colors ${
+                  selected
+                    ? 'border-saffron-500 bg-saffron-500/20 text-always-white'
+                    : 'border-white/12 bg-white/5 hover:bg-white/10 text-always-white/90'
                 }`}
               >
-                &ldquo;{lang === 'en' ? cmd.labelEn : cmd.labelHi}&rdquo;
+                “{item.labels[lang]}”
               </button>
             );
           })}
         </div>
-      </div>
-
-      {/* Shortcut Hint */}
-      <div className="mt-6 flex gap-6 text-xs text-always-white/50 font-mono">
-        <span><kbd className="px-1.5 py-0.5 rounded bg-white/10">Space</kbd> toggle mic</span>
-        <span><kbd className="px-1.5 py-0.5 rounded bg-white/10">Esc</kbd> close</span>
       </div>
 
       <style>{`

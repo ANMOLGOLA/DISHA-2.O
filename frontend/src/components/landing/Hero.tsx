@@ -15,6 +15,7 @@ import { InstallAppModal } from '../pwa/InstallAppModal';
 import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { useAppStore } from '../../store/useAppStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { TRANSLATIONS } from '../../i18n/translations';
 
 import nerHairpinImg from '../../assets/ner-hairpin.jpg';
 import nerViaductImg from '../../assets/ner-viaduct-truck.jpg';
@@ -35,7 +36,8 @@ const HERO_SLIDES: HeroSlide[] = [
 ];
 
 export const Hero: React.FC = () => {
-  const { theme, setVoiceAgentOpen } = useAppStore();
+  const { theme, setVoiceAgentOpen, lang } = useAppStore();
+  const t = TRANSLATIONS[lang];
   const isLight = theme === 'light';
   const reducedMotion = useReducedMotion();
   const { isInstalled, installApp, showGuideModal, closeGuideModal } = usePWAInstall();
@@ -63,9 +65,8 @@ export const Hero: React.FC = () => {
               alt=""
               loading={idx === 0 ? 'eager' : 'lazy'}
               decoding="async"
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-out will-change-[opacity,transform] ${
-                slide.positionClass
-              } ${active ? 'opacity-100 disha-ken-burns' : 'opacity-0'}`}
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ease-out will-change-[opacity,transform] ${slide.positionClass
+                } ${active ? 'opacity-100 disha-ken-burns' : 'opacity-0'}`}
             />
           );
         })}
@@ -94,55 +95,52 @@ export const Hero: React.FC = () => {
       <div className="max-w-7xl mx-auto w-full relative z-10 flex-1 flex items-center py-6 sm:py-10">
         <div className="max-w-xl space-y-5">
           <div
-            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-pill border text-[11px] font-mono backdrop-blur-md ${
-              isLight
+            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-pill border text-[11px] font-mono backdrop-blur-md ${isLight
                 ? 'bg-white/90 border-ink-900/12 text-ink-900'
                 : 'bg-night-950/65 border-white/15 text-always-white'
-            }`}
+              }`}
           >
             <span className="w-2 h-2 rounded-full bg-risk-low animate-pulse" />
-            <span>NH-06 Live · North-East India</span>
+            <span>{t.heroBadge}</span>
           </div>
 
           <h1 className="font-display font-extrabold text-4xl sm:text-6xl lg:text-[66px] tracking-tight leading-[1.04]">
-            Know the road,{' '}
-            <span className="text-saffron-500">before it fails.</span>
+            {t.heroTitle1}{' '}
+            <span className="text-saffron-500">{t.heroTitleAccent}</span>
           </h1>
 
           <p
-            className={`text-sm sm:text-lg max-w-md leading-relaxed ${
-              isLight ? 'text-ink-900/80' : 'text-always-white/85'
-            }`}
+            className={`text-sm sm:text-lg max-w-md leading-relaxed ${isLight ? 'text-ink-900/80' : 'text-always-white/85'
+              }`}
           >
-            AI hill routing, Sarathi voice co-pilot, DigiLocker KYC, and live fleet MDVR in one app.
+            {t.heroSub}
           </p>
 
           {/* Just 2 Clean Primary CTAs */}
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link to="/console">
               <Button size="lg" variant="primary" icon={<ArrowRight className="w-5 h-5 ml-1" />}>
-                Open Live Map
+                {t.heroOpenMap}
               </Button>
             </Link>
 
             <button
               type="button"
               onClick={installApp}
-              className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-card border font-semibold text-sm backdrop-blur-md transition-all ${
-                isLight
+              className={`inline-flex items-center gap-2 px-5 py-3.5 rounded-card border font-semibold text-sm backdrop-blur-md transition-all ${isLight
                   ? 'bg-white/95 hover:bg-white border-ink-900/15 text-ink-900 shadow-sm'
                   : 'bg-night-900/75 hover:bg-night-800 border-white/20 text-always-white'
-              }`}
+                }`}
             >
               {isInstalled ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-risk-low" />
-                  <span>App Installed</span>
+                  <span>{t.appInstalled}</span>
                 </>
               ) : (
                 <>
                   <Download className="w-4 h-4 text-saffron-500" />
-                  <span>Install App</span>
+                  <span>{t.installApp}</span>
                 </>
               )}
             </button>
@@ -154,9 +152,8 @@ export const Hero: React.FC = () => {
       <div className="max-w-7xl mx-auto w-full relative z-10 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <span
-            className={`inline-flex items-center gap-1.5 text-[11px] font-mono ${
-              isLight ? 'text-ink-900/70' : 'text-always-white/75'
-            }`}
+            className={`inline-flex items-center gap-1.5 text-[11px] font-mono ${isLight ? 'text-ink-900/70' : 'text-always-white/75'
+              }`}
           >
             <MapPin className="w-3.5 h-3.5 text-saffron-500" />
             <span>{HERO_SLIDES[slideIdx].label}</span>
@@ -172,13 +169,12 @@ export const Hero: React.FC = () => {
                 aria-selected={idx === slideIdx}
                 aria-label={s.label}
                 onClick={() => setSlideIdx(idx)}
-                className={`h-1.5 rounded-full transition-all duration-300 ${
-                  idx === slideIdx
+                className={`h-1.5 rounded-full transition-all duration-300 ${idx === slideIdx
                     ? 'w-7 bg-saffron-500'
                     : isLight
                       ? 'w-2 bg-ink-900/25 hover:bg-ink-900/45'
                       : 'w-2 bg-white/35 hover:bg-white/60'
-                }`}
+                  }`}
               />
             ))}
           </div>
@@ -187,20 +183,19 @@ export const Hero: React.FC = () => {
         {/* 4-Tile App Dock — Instant 1-Tap Access on Mobile & Desktop */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
           {[
-            { to: '/driver', title: 'Driver Mode', sub: 'Weather & safe speed', icon: Navigation },
-            { to: '/register', title: 'Driver KYC', sub: 'DigiLocker & DL photo', icon: UserCheck },
-            { to: '/admin', title: 'Admin MDVR', sub: 'Live GPS & dashcam', icon: Shield },
+            { to: '/driver', title: t.navDriver, sub: t.tileDriverSub, icon: Navigation },
+            { to: '/register', title: t.navRegister, sub: t.tileKycSub, icon: UserCheck },
+            { to: '/admin', title: t.navAdmin, sub: t.tileAdminSub, icon: Shield },
           ].map((tile) => {
             const Icon = tile.icon;
             return (
               <Link
                 key={tile.to}
                 to={tile.to}
-                className={`group p-3.5 sm:p-4 rounded-[16px] border backdrop-blur-xl transition-all flex items-center gap-3 ${
-                  isLight
+                className={`group p-3.5 sm:p-4 rounded-[16px] border backdrop-blur-xl transition-all flex items-center gap-3 ${isLight
                     ? 'bg-white/90 hover:bg-white border-ink-900/12 text-ink-900 shadow-sm'
                     : 'bg-night-900/80 hover:bg-night-800/90 border-white/15 text-always-white'
-                }`}
+                  }`}
               >
                 <div className="w-10 h-10 rounded-card bg-saffron-500/15 flex items-center justify-center shrink-0">
                   <Icon className="w-5 h-5 text-saffron-500" />
@@ -216,18 +211,17 @@ export const Hero: React.FC = () => {
           <button
             type="button"
             onClick={() => setVoiceAgentOpen(true)}
-            className={`group p-3.5 sm:p-4 rounded-[16px] border backdrop-blur-xl transition-all flex items-center gap-3 text-left ${
-              isLight
+            className={`group p-3.5 sm:p-4 rounded-[16px] border backdrop-blur-xl transition-all flex items-center gap-3 text-left ${isLight
                 ? 'bg-white/90 hover:bg-white border-saffron-500/35 text-ink-900 shadow-sm'
                 : 'bg-night-900/80 hover:bg-night-800/90 border-saffron-500/35 text-always-white'
-            }`}
+              }`}
           >
             <div className="w-10 h-10 rounded-card bg-saffron-500 text-always-white flex items-center justify-center shrink-0">
               <Mic className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <p className="font-display font-bold text-sm leading-tight truncate">Sarathi Voice</p>
-              <p className="text-[11px] text-mist-300 truncate mt-0.5">Hands-free EN / हिंदी</p>
+              <p className="font-display font-bold text-sm leading-tight truncate">{t.tileVoiceTitle}</p>
+              <p className="text-[11px] text-mist-300 truncate mt-0.5">{t.tileVoiceSub}</p>
             </div>
           </button>
         </div>
