@@ -1,0 +1,214 @@
+@import '@fontsource/bricolage-grotesque/700.css';
+@import '@fontsource/bricolage-grotesque/800.css';
+@import '@fontsource/manrope/400.css';
+@import '@fontsource/manrope/500.css';
+@import '@fontsource/manrope/600.css';
+@import '@fontsource/jetbrains-mono/500.css';
+@import '@fontsource/noto-sans-devanagari/600.css';
+@import './tokens.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  html, body, #root {
+    @apply bg-night-950 text-white font-sans antialiased selection:bg-chakra-500 selection:text-white min-h-full transition-colors duration-200;
+  }
+
+  /* Preserve crisp white text on solid brand/accent fills in both themes */
+  .text-always-white {
+    color: #FFFFFF !important;
+  }
+
+  /* Light Theme Overrides */
+  html.light-theme, html.light-theme body, html.light-theme #root {
+    background-color: #F6F1E7 !important;
+    color: #0E1530 !important;
+  }
+
+  html.light-theme .bg-night-950,
+  html.light-theme .bg-night-950\/85,
+  html.light-theme .bg-night-950\/80 {
+    background-color: rgba(246, 241, 231, 0.94) !important;
+  }
+
+  html.light-theme .bg-night-900,
+  html.light-theme .bg-night-900\/95,
+  html.light-theme .bg-night-900\/90,
+  html.light-theme .bg-night-900\/50 {
+    background-color: rgba(255, 255, 255, 0.94) !important;
+    color: #0E1530 !important;
+    border-color: rgba(14, 21, 48, 0.12) !important;
+  }
+
+  html.light-theme .bg-night-800,
+  html.light-theme .bg-night-800\/80 {
+    background-color: #EFE8DA !important;
+    color: #0E1530 !important;
+    border-color: rgba(14, 21, 48, 0.14) !important;
+  }
+
+  html.light-theme .text-white:not(.text-always-white) {
+    color: #0E1530 !important;
+  }
+
+  html.light-theme .bg-saffron-500,
+  html.light-theme .bg-saffron-600,
+  html.light-theme .bg-chakra-500,
+  html.light-theme .bg-saffron-500 *,
+  html.light-theme .bg-chakra-500 * {
+    color: #FFFFFF !important;
+  }
+
+  html.light-theme .text-mist-300 {
+    color: #3D4A6B !important;
+  }
+
+  html.light-theme .border-white\/5,
+  html.light-theme .border-white\/8,
+  html.light-theme .border-white\/10,
+  html.light-theme .border-white\/15,
+  html.light-theme .border-white\/20 {
+    border-color: rgba(14, 21, 48, 0.12) !important;
+  }
+
+  /* Accessible Focus Rings */
+  *:focus-visible {
+    @apply outline-none ring-2 ring-chakra-500 ring-offset-2 ring-offset-night-950;
+  }
+}
+
+/* Dynamic Hero Atmospheric Keyframes */
+@keyframes dishaKenBurns {
+  0% { transform: scale(1.0); }
+  50% { transform: scale(1.06); }
+  100% { transform: scale(1.0); }
+}
+
+.disha-ken-burns {
+  animation: dishaKenBurns 26s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes dishaMistLeft {
+  0%, 100% { transform: translateX(-28px); }
+  50% { transform: translateX(36px); }
+}
+
+@keyframes dishaMistRight {
+  0%, 100% { transform: translateX(32px); }
+  50% { transform: translateX(-30px); }
+}
+
+@keyframes dishaContourDrift {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes dishaRainFall {
+  0% { transform: translate(0, -18px); opacity: 0.15; }
+  50% { opacity: 0.35; }
+  100% { transform: translate(-18px, 34px); opacity: 0.1; }
+}
+
+@keyframes dishaRadarPulse {
+  0%, 100% { transform: scale(1); opacity: 0.55; }
+  50% { transform: scale(1.06); opacity: 0.9; }
+}
+
+.disha-mist-left {
+  animation: dishaMistLeft 18s ease-in-out infinite;
+}
+
+.disha-mist-right {
+  animation: dishaMistRight 22s ease-in-out infinite;
+}
+
+.disha-contour-drift {
+  animation: dishaContourDrift 16s ease-in-out infinite;
+}
+
+.disha-rain-fall {
+  animation: dishaRainFall 2.4s linear infinite;
+}
+
+.disha-radar-pulse {
+  transform-origin: 1060px 265px;
+  animation: dishaRadarPulse 5s ease-in-out infinite;
+}
+
+/* Leaflet Container explicit dimensions and dark background */
+.leaflet-container {
+  width: 100% !important;
+  height: 100% !important;
+  min-height: 380px !important;
+  background-color: #070D1F !important;
+  font-family: 'Manrope', sans-serif !important;
+}
+
+/* Invert OSM tiles into clean dark night-950 theme */
+.leaflet-tile {
+  filter: invert(100%) hue-rotate(190deg) brightness(85%) contrast(120%) saturate(0.85);
+}
+
+/* Normal crisp tiles in light mode */
+html.light-theme .leaflet-tile {
+  filter: none !important;
+}
+
+html.light-theme .leaflet-container {
+  background-color: #E2E8F0 !important;
+}
+
+.custom-town-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Diagonal hatch pattern for Blocked state */
+.hatch-blocked {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(229, 56, 59, 0.25),
+    rgba(229, 56, 59, 0.25) 8px,
+    rgba(229, 56, 59, 0.6) 8px,
+    rgba(229, 56, 59, 0.6) 16px
+  );
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #070D1F;
+}
+html.light-theme ::-webkit-scrollbar-track {
+  background: #EFE8DA;
+}
+::-webkit-scrollbar-thumb {
+  background: #111E45;
+  border-radius: 9999px;
+}
+html.light-theme ::-webkit-scrollbar-thumb {
+  background: #B8C2DD;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2F4BC0;
+}
