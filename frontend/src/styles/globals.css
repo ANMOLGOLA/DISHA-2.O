@@ -212,3 +212,24 @@ html.light-theme ::-webkit-scrollbar-thumb {
 ::-webkit-scrollbar-thumb:hover {
   background: #2F4BC0;
 }
+
+/* Sarathi AI Voice Cockpit Animations */
+@keyframes sarathiSpinSlow {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes sarathiSpinReverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes sarathiCoreBreath {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.07); opacity: 1; }
+}
+
+@keyframes sarathiBarPulse {
+  0% { transform: scaleY(0.32); }
+  100% { transform: scaleY(1); }
+}

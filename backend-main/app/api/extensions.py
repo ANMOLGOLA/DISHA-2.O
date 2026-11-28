@@ -136,18 +136,32 @@ class AgentAskOut(BaseModel):
     data_freshness: str
 
 
+VoiceLang = Literal["en", "hi", "as", "bn", "ne"]
+
+
 class VoiceAskIn(BaseModel):
     prompt: str
-    lang: Literal["en", "hi"] = "en"
+    lang: VoiceLang = "en"
     vehicle_id: Optional[str] = "veh-nh6-01"
+
+
+class VoiceActionOut(BaseModel):
+    type: Literal["navigate", "plan_trip", "sos"]
+    label: str
+    target: str
+    origin: Optional[str] = None
+    destination: Optional[str] = None
 
 
 class VoiceAskOut(BaseModel):
     tag: str
     reply: str
-    lang: Literal["en", "hi"]
+    lang: VoiceLang
     recommended_speed_kmh: int
     reroute_active: bool
+    rain_mm: float = 0.0
+    eta_min: int = 0
+    action: Optional[VoiceActionOut] = None
     timestamp: str
 
 
@@ -457,76 +471,155 @@ async def ask_dispatcher(payload: AgentAskIn, request: Request) -> AgentAskOut:
     )
 
 
+_PLACE_ALIASES: Dict[str, List[str]] = {
+    "guwahati": ["guwahati", "गुवाहाटी", "গুৱাহাটী", "গুয়াহাটি"],
+    "nongpoh": ["nongpoh", "नोंगपोह", "নংপো"],
+    "umiam": ["umiam", "उमियम", "উমিয়াম"],
+    "shillong": ["shillong", "शिलॉन्ग", "शिलङ", "শ্বিলং", "শিলং"],
+    "jowai": ["jowai", "जोवाई", "জোৱাই", "জোয়াই"],
+    "lumshnong": ["lumshnong", "लुमशनोंग", "লুমশনং"],
+    "badarpur": ["badarpur", "बदरपुर", "বদৰপুৰ", "বদরপুর"],
+    "silchar": ["silchar", "सिलचर", "শিলচৰ", "শিলচর"],
+}
+
+
+def _extract_route_places(prompt_lower: str) -> tuple[str, str, bool]:
+    found: List[tuple[int, str]] = []
+    for place_id, aliases in _PLACE_ALIASES.items():
+        for alias in aliases:
+            idx = prompt_lower.find(alias)
+            if idx != -1:
+                found.append((idx, place_id))
+                break
+    found.sort(key=lambda x: x[0])
+    if len(found) >= 2:
+        return found[0][1], found[1][1], True
+    if len(found) == 1:
+        dest = found[0][1]
+        origin = "guwahati" if dest != "guwahati" else "silchar"
+        return origin, dest, True
+    return "guwahati", "silchar", False
+
+
 @router.post("/voice/ask", response_model=VoiceAskOut)
 async def ask_sarathi_voice(payload: VoiceAskIn, request: Request) -> VoiceAskOut:
     mode = get_effective_mode(request)
     features = get_corridor_service(request).list_segment_features(mode=mode)
+    origin, destination, mentioned_place = _extract_route_places(payload.prompt.lower())
     route_res = get_routing_service(request).evaluate_routes(
-        RouteRequest(origin="guwahati", destination="silchar", preference="safest"),
+        RouteRequest(origin=origin, destination=destination, preference="safest"),
         mode=mode,
     )
     blocked = [f for f in features if f.properties.risk == "blocked"]
     rec_route = next((r for r in route_res.routes if r.recommended), route_res.routes[0] if route_res.routes else None)
-    hi = payload.lang == "hi"
-    p = payload.prompt.lower()
+    max_seg = max(features, key=lambda f: f.properties.weather.rain_mm if f.properties.weather else 0.0)
+    rain_mm = round(max_seg.properties.weather.rain_mm if max_seg.properties.weather else 0.0, 1)
+    eta_m = int(round(rec_route.current_eta_min)) if rec_route else 340
+    hrs, mins = eta_m // 60, eta_m % 60
+    dist_km = round(rec_route.total_distance_km, 1) if rec_route else 305.0
+    route_name = rec_route.name if rec_route else "NH-6 Corridor"
 
-    if any(k in p for k in ("rain", "weather", "fog", "बारिश", "कोहरा")):
-        max_seg = max(features, key=lambda f: f.properties.weather.rain_mm if f.properties.weather else 0.0)
-        rain_mm = max_seg.properties.weather.rain_mm if max_seg.properties.weather else 0.0
-        tag = "WEATHER & VISIBILITY"
-        speed = 35 if rain_mm >= 10 else 48
-        reply = (
-            f"{max_seg.properties.name} के पास {rain_mm:.1f} मिमी/घंटा बारिश दर्ज हुई है। कृपया गति {speed} किमी/घंटा रखें।"
-            if hi
-            else f"Peak rainfall is {rain_mm:.1f} mm/h near {max_seg.properties.name}. Hold {speed} km/h with fog lamps on."
-        )
-    elif any(k in p for k in ("stop", "halt", "diesel", "layby", "पड़ाव", "रुकने")):
-        tag = "SAFE SHELTER"
+    lang = payload.lang
+    p = payload.prompt.lower()
+    action: Optional[VoiceActionOut] = None
+
+    if any(k in p for k in ("sos", "emergency", "112", "1033", "police", "ambulance", "help", "इमरजेंसी", "मदद", "জৰুৰী", "জরুরি", "आपत")):
+        tag = "EMERGENCY SOS"
+        speed = 0
+        replies = {
+            "en": "Emergency alert ready. Dial 112 for National Emergency or 1033 for NHAI Highway Patrol. Tap the SOS button below to call immediately.",
+            "hi": "इमरजेंसी सहायता तैयार है। तुरंत 112 या हाईवे हेल्पलाइन 1033 पर कॉल करें। नीचे SOS बटन दबाएं।",
+            "as": "জৰুৰীকালীন সহায় সাজু আছে। তৎক্ষণাত ১১২ বা হাইৱে সহায় ১০৩৩ ত কল কৰক। তলৰ SOS বুটাম টিপক।",
+            "bn": "জরুরি সাহায্য প্রস্তুত। এখনই ১১২ বা হাইওয়ে হেল্পলাইন ১০৩৩-এ কল করুন। নিচের SOS বাটনে ট্যাপ করুন।",
+            "ne": "आपतकालीन मद्दत तयार छ। तुरुन्त ११२ वा हाईवे मद्दत १०३३ मा कल गर्नुहोस्। तलको SOS बटन थिच्नुहोस्।",
+        }
+        action = VoiceActionOut(type="sos", label="Call 112 Emergency", target="tel:112")
+    elif any(k in p for k in ("report", "landslide", "debris", "pothole", "tree", "accident", "भूस्खलन", "रिपोर्ट", "खतरा", "পহিৰো", "ধস", "पहिरो")):
+        tag = "FIELD REPORT"
+        speed = 30
+        replies = {
+            "en": "Opening Field Hazard Report. You can log landslide, waterlogging, or blockage with GPS in 10 seconds to warn drivers behind you.",
+            "hi": "सड़क खतरा रिपोर्ट खोल रहा हूँ। 10 सेकंड में GPS के साथ भूस्खलन या जाम दर्ज करें ताकि पीछे के ड्राइवर सतर्क हो सकें।",
+            "as": "পথৰ বিপদ ৰিপোৰ্ট খুলি আছোঁ। ১০ ছেকেণ্ডত GPS সহ ভূমিস্খলন বা অৱৰোধ নথিভুক্ত কৰক।",
+            "bn": "রাস্তার বিপদ রিপোর্ট খুলছি। ১০ সেকেন্ডে GPS সহ ধস বা অবরোধ জানিয়ে পিছনের ড্রাইভারদের সতর্ক করুন।",
+            "ne": "सडक खतरा रिपोर्ट खोल्दैछु। १० सेकेन्डमा GPS सहित पहिरो वा अवरोध पठाउनुहोस्।",
+        }
+        action = VoiceActionOut(type="navigate", label="Open Hazard Report", target="/report")
+    elif any(k in p for k in ("rain", "weather", "fog", "mist", "storm", "बारिश", "मौसम", "कोहरा", "বৰষুণ", "কুঁৱলী", "বৃষ্টি", "কুয়াশা", "वर्षा", "कुहिरो")):
+        tag = "LIVE WEATHER"
+        speed = 35 if rain_mm >= 10 else 45
+        seg_name = max_seg.properties.name
+        replies = {
+            "en": f"Live telemetry shows peak rainfall of {rain_mm} mm/h near {seg_name}. Switch on fog lamps and hold {speed} km/h on hill curves.",
+            "hi": f"लाइव मौसम के अनुसार {seg_name} के पास {rain_mm} मिमी/घंटा बारिश है। फॉग लाइट जलाएं और गति {speed} किमी/घंटा रखें।",
+            "as": f"লাইভ বতৰ অনুসৰি {seg_name} ৰ ওচৰত {rain_mm} মিমি/ঘণ্টা বৰষুণ হৈছে। ফগ লাইট জ্বলাওক আৰু গতি {speed} কিমি/ঘণ্টা ৰাখক।",
+            "bn": f"লাইভ আবহাওয়ায় {seg_name}-এর কাছে {rain_mm} মিমি/ঘণ্টা বৃষ্টি চলছে। ফগ লাইট জ্বালান এবং গতি {speed} কিমি/ঘণ্টা রাখুন।",
+            "ne": f"लाइभ मौसम अनुसार {seg_name} नजिक {rain_mm} मिमी/घण्टा वर्षा छ। फग लाइट बाल्नुहोस् र गति {speed} किमी/घण्टा राख्नुहोस्।",
+        }
+    elif any(k in p for k in ("stop", "halt", "diesel", "fuel", "petrol", "dhaba", "food", "layby", "rest", "पड़ाव", "रुकने", "पेट्रोल", "ढाबा", "ধাবা", "পেট্ৰল", "পেট্রল", "विश्राम")):
+        tag = "SAFE LAYBY"
         speed = 40
-        reply = (
-            "नोंगपोह और उमियम हाईवे पड़ाव सुरक्षित समतल भूमि पर खुले हैं। ईंधन और प्राथमिक चिकित्सा उपलब्ध है।"
-            if hi
-            else "Nongpoh and Umiam highway laybys are open on stable terrain with diesel, meals, and first aid."
-        )
-    elif any(k in p for k in ("eta", "time", "समय", "पहुंच")):
-        tag = "DISPATCH SYNC"
-        eta_m = int(round(rec_route.current_eta_min)) if rec_route else 340
-        hrs, mins = eta_m // 60, eta_m % 60
-        speed = 42
-        reply = (
-            f"सिलचर पहुंचने का सुरक्षित अनुमानित समय {hrs} घंटे {mins} मिनट है।"
-            if hi
-            else f"Current safe ETA to Silchar is {hrs} hours {mins} minutes via {rec_route.name if rec_route else 'NH-6'}."
+        replies = {
+            "en": "Nongpoh Highway Layby (11 km ahead) and Umiam Junction are open on stable flat terrain with diesel, hot meals, and first aid.",
+            "hi": "नोंगपोह हाईवे पड़ाव (11 किमी आगे) और उमियम जंक्शन सुरक्षित समतल जगह पर खुले हैं। डीज़ल, खाना और प्राथमिक चिकित्सा उपलब्ध है।",
+            "as": "নংপো হাইৱে বিৰতি স্থল (১১ কিমি আগত) আৰু উমিয়াম নিৰাপদ সমতল ঠাইত খোলা আছে। ডিজেল, আহাৰ আৰু চিকিৎসা উপলব্ধ।",
+            "bn": "নংপো হাইওয়ে বিশ্রামস্থল (১১ কিমি সামনে) এবং উমিয়াম নিরাপদ সমতল জায়গায় খোলা আছে। ডিজেল, খাবার ও প্রাথমিক চিকিৎসা আছে।",
+            "ne": "नोंगपोह विश्रामस्थल (११ किमी अगाडि) र उमियम सुरक्षित समतल ठाउँमा खुला छन्। डिजेल, खाना र प्राथमिक उपचार उपलब्ध छ।",
+        }
+    elif mentioned_place or any(k in p for k in ("plan", "trip", "route", "map", "console", "eta", "time", "speed", "यात्रा", "रूट", "नक्शा", "समय", "মেপ", "ম্যাপ", "नक्सा")):
+        tag = "LIVE ROUTE READY"
+        speed = 36 if blocked else (38 if rain_mm >= 8 else 48)
+        o_cap, d_cap = origin.title(), destination.title()
+        replies = {
+            "en": f"Safest route from {o_cap} to {d_cap}: {route_name} ({dist_km} km, ETA {hrs}h {mins}m). Peak rain is {rain_mm} mm/h — hold {speed} km/h. Tap below to open on Live Map.",
+            "hi": f"{o_cap} से {d_cap} के लिए सबसे सुरक्षित रास्ता {route_name} है ({dist_km} किमी, समय {hrs} घंटे {mins} मिनट)। सुरक्षित गति {speed} किमी/घंटा रखें। नीचे लाइव नक्शा खोलें।",
+            "as": f"{o_cap} ৰ পৰা {d_cap} লৈ আটাইতকৈ নিৰাপদ পথ {route_name} ({dist_km} কিমি, সময় {hrs} ঘণ্টা {mins} মিনিট)। গতি {speed} কিমি/ঘণ্টা ৰাখক। তলত লাইভ মেপ খোলক।",
+            "bn": f"{o_cap} থেকে {d_cap}-এর সবচেয়ে নিরাপদ রুট {route_name} ({dist_km} কিমি, সময় {hrs} ঘণ্টা {mins} মিনিট)। গতি {speed} কিমি/ঘণ্টা রাখুন। নিচে লাইভ ম্যাপ খুলুন।",
+            "ne": f"{o_cap} देखि {d_cap} सम्मको सबैभन्दा सुरक्षित मार्ग {route_name} हो ({dist_km} किमी, समय {hrs} घण्टा {mins} मिनेट)। गति {speed} किमी/घण्टा राख्नुहोस्। तल लाइभ नक्सा खोल्नुहोस्।",
+        }
+        action = VoiceActionOut(
+            type="plan_trip",
+            label=f"Open Map: {o_cap} → {d_cap}",
+            target=f"/console?origin={origin}&destination={destination}&mode=safest&trip=1",
+            origin=origin,
+            destination=destination,
         )
     else:
         has_block = bool(blocked)
-        tag = "REROUTE ADVISORY" if has_block else "CORRIDOR CLEAR"
-        speed = 36 if has_block else 52
-        if has_block and rec_route:
-            reply = (
-                f"{blocked[0].properties.name} अवरुद्ध है। आपको सुरक्षित मार्ग {rec_route.name} पर मोड़ा गया है।"
-                if hi
-                else f"Blockage active at {blocked[0].properties.name}. Switched to verified alternate {rec_route.name}."
-            )
-        elif has_block:
-            reply = (
-                f"{blocked[0].properties.name} पर सिंगल-स्पाइन अवरोध है। कृपया नजदीकी सुरक्षित पड़ाव पर रुकें।"
-                if hi
-                else f"Single-spine blockage at {blocked[0].properties.name} with no detour. Hold at nearest safe layby."
-            )
+        tag = "REROUTE ACTIVE" if has_block else "CORRIDOR LIVE"
+        speed = 36 if has_block else (40 if rain_mm >= 8 else 50)
+        if has_block:
+            blk_name = blocked[0].properties.name
+            replies = {
+                "en": f"Alert: {blk_name} is currently blocked. DISHA routed you onto {route_name} ({hrs}h {mins}m ETA). Hold {speed} km/h.",
+                "hi": f"चेतावनी: {blk_name} अभी बंद है। दिशा ने आपको सुरक्षित मार्ग {route_name} ({hrs} घंटे {mins} मिनट) पर मोड़ दिया है। गति {speed} किमी/घंटा रखें।",
+                "as": f"সতৰ্কবাণী: {blk_name} বৰ্তমান বন্ধ আছে। দিশাই আপোনাক নিৰাপদ পথ {route_name} লৈ সলনি কৰিছে। গতি {speed} কিমি/ঘণ্টা ৰাখক।",
+                "bn": f"সতর্কতা: {blk_name} এখন বন্ধ। দিশা আপনাকে নিরাপদ রুট {route_name}-এ ঘুরিয়ে দিয়েছে। গতি {speed} কিমি/ঘণ্টা রাখুন।",
+                "ne": f"चेतावनी: {blk_name} अहिले बन्द छ। दिशाले तपाईंलाई सुरक्षित मार्ग {route_name} मा सारेको छ। गति {speed} किमी/घण्टा राख्नुहोस्।",
+            }
         else:
-            reply = (
-                "गुवाहाटी से सिलचर तक NH-6 मार्ग खुला है। सुरक्षित गति से यात्रा जारी रखें।"
-                if hi
-                else "NH-6 from Guwahati to Silchar is open. Proceed at recommended hill cruise speed."
-            )
+            replies = {
+                "en": f"NH-6 corridor is open. Recommended route: {route_name} ({dist_km} km, {hrs}h {mins}m ETA). Peak rain {rain_mm} mm/h — safe speed {speed} km/h.",
+                "hi": f"गुवाहाटी से सिलचर NH-6 खुला है। सुरक्षित मार्ग {route_name} ({hrs} घंटे {mins} मिनट) है। बारिश {rain_mm} मिमी/घंटा — गति {speed} किमी/घंटा रखें।",
+                "as": f"গুৱাহাটীৰ পৰা শিলচৰ NH-6 খোলা আছে। নিৰাপদ পথ {route_name} ({hrs} ঘণ্টা {mins} মিনিট)। গতি {speed} কিমি/ঘণ্টা ৰাখক।",
+                "bn": f"গুয়াহাটি থেকে শিলচর NH-6 খোলা আছে। নিরাপদ রুট {route_name} ({hrs} ঘণ্টা {mins} মিনিট)। গতি {speed} কিমি/ঘণ্টা রাখুন।",
+                "ne": f"गुवाहाटी देखि सिलचर NH-6 खुला छ। सुरक्षित मार्ग {route_name} ({hrs} घण्टा {mins} मिनेट)। गति {speed} किमी/घण्टा राख्नुहोस्।",
+            }
+        action = VoiceActionOut(
+            type="navigate",
+            label="View Live NH-6 Map",
+            target="/console",
+        )
 
     return VoiceAskOut(
         tag=tag,
-        reply=reply,
-        lang=payload.lang,
+        reply=replies.get(lang, replies["en"]),
+        lang=lang,
         recommended_speed_kmh=speed,
         reroute_active=bool(blocked),
+        rain_mm=rain_mm,
+        eta_min=eta_m,
+        action=action,
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
 

@@ -722,9 +722,23 @@ export const apiClient = {
 
   async askVoice(payload: {
     prompt: string;
-    lang: 'en' | 'hi';
+    lang: 'en' | 'hi' | 'as' | 'bn' | 'ne';
     vehicle_id?: string;
-  }): Promise<{ tag: string; reply: string; recommended_speed_kmh: number } | null> {
+  }): Promise<{
+    tag: string;
+    reply: string;
+    recommended_speed_kmh: number;
+    reroute_active?: boolean;
+    rain_mm?: number;
+    eta_min?: number;
+    action?: {
+      type: 'navigate' | 'plan_trip' | 'sos';
+      label: string;
+      target: string;
+      origin?: string | null;
+      destination?: string | null;
+    } | null;
+  } | null> {
     if (USE_MOCK) return null;
     try {
       const res = await fetch(`${API_BASE}/voice/ask`, {
