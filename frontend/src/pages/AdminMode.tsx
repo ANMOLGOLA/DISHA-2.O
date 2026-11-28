@@ -24,6 +24,7 @@ import { AppHeader } from '../components/layout/AppHeader';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
+import { apiClient } from '../api/client';
 
 interface AdminTruck {
   id: string;
@@ -179,12 +180,30 @@ export default function AdminMode() {
   const { theme } = useAppStore();
   const isDark = theme === 'dark';
 
+  const [trucks, setTrucks] = useState<AdminTruck[]>(FLEET_TRUCKS);
   const [selectedTruck, setSelectedTruck] = useState<AdminTruck>(FLEET_TRUCKS[0]);
   const [liveFeedOpen, setLiveFeedOpen] = useState<boolean>(false);
   const [muted, setMuted] = useState<boolean>(true);
   const [channel, setChannel] = useState<'CH-1 FRONT' | 'CH-2 CABIN DMS'>('CH-1 FRONT');
   const [streamKey, setStreamKey] = useState<number>(1);
   const [clock, setClock] = useState<string>('');
+
+  useEffect(() => {
+    let mounted = true;
+    const syncFleet = async () => {
+      const live = await apiClient.getAdminFleet<AdminTruck>();
+      if (mounted && live && live.length > 0) {
+        setTrucks(live);
+        setSelectedTruck((prev) => live.find((t) => t.id === prev.id) ?? live[0]);
+      }
+    };
+    syncFleet();
+    const poll = setInterval(syncFleet, 8000);
+    return () => {
+      mounted = false;
+      clearInterval(poll);
+    };
+  }, []);
 
   useEffect(() => {
     const updateClock = () =>
@@ -262,7 +281,7 @@ export default function AdminMode() {
           </div>
 
           <div className="space-y-3">
-            {FLEET_TRUCKS.map((truck) => {
+            {trucks.map((truck) => {
               const active = truck.id === selectedTruck.id;
               const statusColor =
                 truck.status === 'Alert'
@@ -545,7 +564,7 @@ export default function AdminMode() {
                   url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
                 <Polyline positions={CORRIDOR_LINE} pathOptions={{ color: '#2F4BC0', weight: 3, dashArray: '6 6' }} />
-                {FLEET_TRUCKS.map((truck) => (
+                {trucks.map((truck) => (
                   <Marker
                     key={truck.id}
                     position={[truck.lat, truck.lng]}
