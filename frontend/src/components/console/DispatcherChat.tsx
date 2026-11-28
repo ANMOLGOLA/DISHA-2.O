@@ -5,7 +5,7 @@ import { apiClient } from '../../api/client';
 import { AgentAskResponse } from '../../api/types';
 
 export const DispatcherChat: React.FC = () => {
-  const { isChatOpen, setChatOpen } = useAppStore();
+  const { isChatOpen, setChatOpen, lang } = useAppStore();
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<
@@ -37,7 +37,8 @@ export const DispatcherChat: React.FC = () => {
     setLoading(true);
 
     try {
-      const res = await apiClient.askAgent({ question: q });
+      const recentHistory = messages.slice(-8).map((m) => ({ role: m.role, text: m.text }));
+      const res = await apiClient.askAgent({ question: q, lang, history: recentHistory });
       setMessages((prev) => [...prev, { role: 'assistant', text: res.answer, response: res }]);
     } catch {
       setMessages((prev) => [

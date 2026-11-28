@@ -128,6 +128,8 @@ class FieldReportOut(BaseModel):
 class AgentAskIn(BaseModel):
     question: str
     vehicle_id: Optional[str] = None
+    lang: str = "en"
+    history: List[Dict[str, str]] = Field(default_factory=list)
 
 
 class AgentAskOut(BaseModel):
@@ -470,10 +472,47 @@ async def ask_dispatcher(payload: AgentAskIn, request: Request) -> AgentAskOut:
         else:
             ans = "Corridor telemetry synced with DISHA NH-6 backend."
 
+    from app.api.gemini_sarathi import ask_gemini_sarathi
+
+    max_rain_seg = max(features, key=lambda f: f.properties.weather.rain_mm if f.properties.weather else 0.0)
+    peak_rain = round(max_rain_seg.properties.weather.rain_mm if max_rain_seg.properties.weather else 0.0, 1)
+    fleet_summary = "; ".join(
+        f"{v.callsign} ({v.status}, ETA {round(v.eta_min)}m, route {v.assigned_route_id or 'NH-6'})"
+        for v in fleet[:4]
+    ) or "No active vehicles"
+    blocked_summary = (
+        ", ".join(f.properties.name for f in blocked[:3])
+        if blocked
+        else "None (all 220 NH-6 subsegments open)"
+    )
+    telemetry_context = (
+        f"- Mode: {mode}\n"
+        f"- Active Fleet: {fleet_summary}\n"
+        f"- Blocked subsegments: {blocked_summary}\n"
+        f"- High-risk subsegments count: {len(high)} of {len(features)}\n"
+        f"- Peak rainfall: {peak_rain} mm/h near {max_rain_seg.properties.name}\n"
+        f"- Recommended corridor: {rec_route.name if rec_route else 'NH-6'} "
+        f"({rec_route.total_distance_km:.1f} km, ETA {round(rec_route.current_eta_min)} min)"
+        if rec_route
+        else f"- Mode: {mode}\n- Blocked: {blocked_summary}\n- Peak rain: {peak_rain} mm/h"
+    )
+    ai_answer = await ask_gemini_sarathi(
+        prompt=payload.question,
+        lang=payload.lang if payload.lang in ("en", "hi", "as", "bn", "ne") else "en",
+        history=payload.history,
+        telemetry_context=telemetry_context,
+    )
+    if ai_answer:
+        tools.append("gemini-2.5-flash.reason()")
+        ans = ai_answer
+        freshness = f"Gemini 2.5 Flash · Live NH-6 ({mode} · {len(features)} subsegments)"
+    else:
+        freshness = f"Live backend-main ({mode} mode · {len(features)} OSM subsegments)"
+
     return AgentAskOut(
         answer=ans,
         tool_calls=tools,
-        data_freshness=f"Live backend-main ({mode} mode · {len(features)} OSM subsegments)",
+        data_freshness=freshness,
     )
 
 

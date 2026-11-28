@@ -203,6 +203,8 @@ export interface FieldReport {
 export interface AgentAskRequest {
   question: string;
   vehicle_id?: string;
+  lang?: string;
+  history?: Array<{ role: string; text: string }>;
 }
 
 export interface AgentAskResponse {
