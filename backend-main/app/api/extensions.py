@@ -529,3 +529,302 @@ async def ask_sarathi_voice(payload: VoiceAskIn, request: Request) -> VoiceAskOu
         reroute_active=bool(blocked),
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
+
+
+# ---------------------------------------------------------------------------
+# Driver Self-Registration + DigiLocker KYC Verification (SQLite-persisted)
+# ---------------------------------------------------------------------------
+
+def _ensure_drivers_table(db_path: str) -> None:
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS driver_registrations (
+                id TEXT PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                truck_number TEXT NOT NULL,
+                license_number TEXT NOT NULL,
+                license_photo TEXT,
+                company_name TEXT NOT NULL,
+                digilocker_status TEXT NOT NULL,
+                digilocker_ref_id TEXT,
+                digilocker_rto TEXT,
+                admin_approval TEXT NOT NULL,
+                vdo_stream_id TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        count = conn.execute("SELECT COUNT(*) FROM driver_registrations").fetchone()[0]
+        if count == 0:
+            now = datetime.now(timezone.utc).isoformat()
+            seed_rows = [
+                (
+                    "drv-nh6-01",
+                    "Ramesh Bora",
+                    "+91 98640 44102",
+                    "AS-01-TR-4401",
+                    "AS01-20190048211",
+                    None,
+                    "North-East ColdChain Logistics",
+                    "verified",
+                    "DIGI-DL-AS01-98412",
+                    "Kamrup Metro RTO (Guwahati)",
+                    "approved",
+                    DEFAULT_VDO_ID,
+                    now,
+                ),
+                (
+                    "drv-nh6-02",
+                    "B. Kharkongor",
+                    "+91 94361 88219",
+                    "AS-01-LC-2108",
+                    "ML05-20200019482",
+                    None,
+                    "Meghalaya Hills Freight Co.",
+                    "verified",
+                    "DIGI-DL-ML05-77219",
+                    "East Khasi Hills DTO (Shillong)",
+                    "approved",
+                    DEFAULT_VDO_ID,
+                    now,
+                ),
+                (
+                    "drv-nh6-03",
+                    "Subrata Debnath",
+                    "+91 98621 55304",
+                    "ML-05-HV-8812",
+                    "TR01-20180071204",
+                    None,
+                    "Barak Valley Cryo Transports",
+                    "verified",
+                    "DIGI-DL-TR01-66402",
+                    "West Tripura DTO (Agartala)",
+                    "approved",
+                    DEFAULT_VDO_ID,
+                    now,
+                ),
+            ]
+            conn.executemany(
+                """
+                INSERT INTO driver_registrations
+                (id, full_name, phone, truck_number, license_number, license_photo, company_name,
+                 digilocker_status, digilocker_ref_id, digilocker_rto, admin_approval, vdo_stream_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                seed_rows,
+            )
+        conn.commit()
+
+
+class DigiLockerVerifyIn(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    license_number: str = Field(..., min_length=6, max_length=32)
+    otp: str = Field(default="123456", min_length=4, max_length=8)
+
+
+class DigiLockerVerifyOut(BaseModel):
+    verified: bool
+    provider: str
+    digilocker_ref_id: str
+    license_number: str
+    holder_name: str
+    issuing_rto: str
+    vehicle_class: str
+    valid_upto: str
+    verified_at: str
+
+
+class DriverRegisterIn(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    phone: str = Field(..., min_length=8, max_length=24)
+    truck_number: str = Field(..., min_length=4, max_length=24)
+    license_number: str = Field(..., min_length=6, max_length=32)
+    license_photo: Optional[str] = None
+    company_name: str = Field(default="North-East Logistics", min_length=2, max_length=120)
+    digilocker_verified: bool = False
+    digilocker_ref_id: Optional[str] = None
+    digilocker_rto: Optional[str] = None
+
+
+class DriverRecordOut(BaseModel):
+    id: str
+    full_name: str
+    phone: str
+    truck_number: str
+    license_number: str
+    license_photo: Optional[str] = None
+    company_name: str
+    digilocker_status: Literal["verified", "pending"]
+    digilocker_ref_id: Optional[str] = None
+    digilocker_rto: Optional[str] = None
+    admin_approval: Literal["pending", "approved", "flagged"]
+    vdo_stream_id: str
+    created_at: str
+
+
+class DriverStatusUpdateIn(BaseModel):
+    admin_approval: Literal["pending", "approved", "flagged"]
+
+
+def _infer_rto(dl_number: str) -> str:
+    prefix = dl_number.strip().upper()[:2]
+    rto_map = {
+        "AS": "Kamrup Metro RTO (Assam)",
+        "ML": "East Khasi Hills DTO (Meghalaya)",
+        "TR": "West Tripura DTO (Agartala)",
+        "MZ": "Aizawl DTO (Mizoram)",
+        "MN": "Imphal West DTO (Manipur)",
+        "NL": "Kohima RTO (Nagaland)",
+        "AR": "Itanagar DTO (Arunachal Pradesh)",
+        "SK": "Gangtok RTO (Sikkim)",
+    }
+    return rto_map.get(prefix, "MoRTH Parivahan National Registry")
+
+
+@router.post("/drivers/digilocker/verify", response_model=DigiLockerVerifyOut)
+async def verify_digilocker_dl(payload: DigiLockerVerifyIn) -> DigiLockerVerifyOut:
+    """Sandbox DigiLocker Driving License KYC verification handshake."""
+    clean_dl = payload.license_number.strip().upper()
+    if len(clean_dl) < 6:
+        raise HTTPException(status_code=422, detail="Enter a valid Indian Driving License number (e.g. AS01-20210048291).")
+    if not payload.otp.strip().isdigit():
+        raise HTTPException(status_code=422, detail="OTP must be numeric.")
+
+    prefix = clean_dl[:4].replace("-", "") or "IN00"
+    ref_id = f"DIGI-DL-{prefix}-{uuid.uuid4().hex[:5].upper()}"
+    return DigiLockerVerifyOut(
+        verified=True,
+        provider="DigiLocker · MoRTH Sarathi Parivahan (Sandbox Verified)",
+        digilocker_ref_id=ref_id,
+        license_number=clean_dl,
+        holder_name=payload.full_name.strip(),
+        issuing_rto=_infer_rto(clean_dl),
+        vehicle_class="HMV / TRANS (Heavy Transport Vehicle)",
+        valid_upto="2034-08-31",
+        verified_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
+@router.get("/drivers", response_model=List[DriverRecordOut])
+async def list_registered_drivers(request: Request) -> List[DriverRecordOut]:
+    db_path = request.app.state.settings.db_path
+    _ensure_drivers_table(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT * FROM driver_registrations ORDER BY created_at DESC LIMIT 100").fetchall()
+    return [
+        DriverRecordOut(
+            id=r["id"],
+            full_name=r["full_name"],
+            phone=r["phone"],
+            truck_number=r["truck_number"],
+            license_number=r["license_number"],
+            license_photo=r["license_photo"],
+            company_name=r["company_name"],
+            digilocker_status=r["digilocker_status"],
+            digilocker_ref_id=r["digilocker_ref_id"],
+            digilocker_rto=r["digilocker_rto"],
+            admin_approval=r["admin_approval"],
+            vdo_stream_id=r["vdo_stream_id"],
+            created_at=r["created_at"],
+        )
+        for r in rows
+    ]
+
+
+@router.post("/drivers/register", response_model=DriverRecordOut)
+async def register_driver(payload: DriverRegisterIn, request: Request) -> DriverRecordOut:
+    db_path = request.app.state.settings.db_path
+    _ensure_drivers_table(db_path)
+    now = datetime.now(timezone.utc).isoformat()
+    drv_id = f"drv-{uuid.uuid4().hex[:6]}"
+    clean_truck = payload.truck_number.strip().upper()
+    clean_dl = payload.license_number.strip().upper()
+    dl_status: Literal["verified", "pending"] = "verified" if payload.digilocker_verified else "pending"
+    approval: Literal["pending", "approved", "flagged"] = "approved" if payload.digilocker_verified else "pending"
+
+    record = DriverRecordOut(
+        id=drv_id,
+        full_name=payload.full_name.strip(),
+        phone=payload.phone.strip(),
+        truck_number=clean_truck,
+        license_number=clean_dl,
+        license_photo=payload.license_photo,
+        company_name=payload.company_name.strip(),
+        digilocker_status=dl_status,
+        digilocker_ref_id=payload.digilocker_ref_id,
+        digilocker_rto=payload.digilocker_rto or _infer_rto(clean_dl),
+        admin_approval=approval,
+        vdo_stream_id=DEFAULT_VDO_ID,
+        created_at=now,
+    )
+
+    with get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO driver_registrations
+            (id, full_name, phone, truck_number, license_number, license_photo, company_name,
+             digilocker_status, digilocker_ref_id, digilocker_rto, admin_approval, vdo_stream_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                record.id,
+                record.full_name,
+                record.phone,
+                record.truck_number,
+                record.license_number,
+                record.license_photo,
+                record.company_name,
+                record.digilocker_status,
+                record.digilocker_ref_id,
+                record.digilocker_rto,
+                record.admin_approval,
+                record.vdo_stream_id,
+                record.created_at,
+            ),
+        )
+        conn.commit()
+
+    await request.app.state.event_bus.publish(
+        event_type="system",
+        severity="info",
+        title=f"New Driver Registered: {record.full_name}",
+        message=f"Truck {record.truck_number} ({record.company_name}) · DigiLocker {record.digilocker_status.upper()}",
+        data_source=get_effective_mode(request),
+        metadata={"driver_id": record.id, "truck_number": record.truck_number},
+    )
+    return record
+
+
+@router.patch("/drivers/{driver_id}/status", response_model=DriverRecordOut)
+async def update_driver_approval(driver_id: str, payload: DriverStatusUpdateIn, request: Request) -> DriverRecordOut:
+    db_path = request.app.state.settings.db_path
+    _ensure_drivers_table(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute("SELECT * FROM driver_registrations WHERE id = ?", (driver_id,)).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail=f"Driver '{driver_id}' not found.")
+        conn.execute(
+            "UPDATE driver_registrations SET admin_approval = ? WHERE id = ?",
+            (payload.admin_approval, driver_id),
+        )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM driver_registrations WHERE id = ?", (driver_id,)).fetchone()
+
+    return DriverRecordOut(
+        id=updated["id"],
+        full_name=updated["full_name"],
+        phone=updated["phone"],
+        truck_number=updated["truck_number"],
+        license_number=updated["license_number"],
+        license_photo=updated["license_photo"],
+        company_name=updated["company_name"],
+        digilocker_status=updated["digilocker_status"],
+        digilocker_ref_id=updated["digilocker_ref_id"],
+        digilocker_rto=updated["digilocker_rto"],
+        admin_approval=updated["admin_approval"],
+        vdo_stream_id=updated["vdo_stream_id"],
+        created_at=updated["created_at"],
+    )
+

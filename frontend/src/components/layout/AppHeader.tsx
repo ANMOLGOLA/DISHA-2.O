@@ -3,17 +3,16 @@ import { Link, useLocation } from 'react-router-dom';
 import { Mic } from 'lucide-react';
 import { TricolourHairline } from '../brand/TricolourHairline';
 import { Logo } from '../brand/Logo';
-import { Pill } from '../ui/Pill';
 import { ThemeToggle } from '../ui/ThemeToggle';
 import { useAppStore } from '../../store/useAppStore';
 
 const NAV_ITEMS = [
-  { to: '/console', label: 'Console' },
-  { to: '/driver', label: 'Driver Mode' },
-  { to: '/admin', label: 'Admin Mode' },
-  { to: '/fleet', label: 'Fleet & Alerts' },
-  { to: '/report', label: 'Field Report' },
-  { to: '/about-model', label: 'AI Model' },
+  { to: '/console', label: 'Map' },
+  { to: '/driver', label: 'Driver' },
+  { to: '/register', label: 'Register' },
+  { to: '/admin', label: 'Admin' },
+  { to: '/fleet', label: 'Fleet' },
+  { to: '/report', label: 'Report' },
 ];
 
 export const AppHeader: React.FC = () => {
@@ -24,6 +23,8 @@ export const AppHeader: React.FC = () => {
     connectWebSocket();
   }, [connectWebSocket]);
 
+  const isConnected = connectionStatus === 'connected';
+
   return (
     <div className="sticky top-0 z-40 w-full">
       <TricolourHairline />
@@ -33,14 +34,14 @@ export const AppHeader: React.FC = () => {
             <Logo size="sm" />
           </Link>
 
-          <nav className="hidden lg:flex items-center gap-1 p-1 bg-night-950 rounded-pill border border-white/10 text-xs font-mono">
+          <nav className="hidden lg:flex items-center gap-1 p-1 bg-night-950 rounded-pill border border-white/10 text-xs font-medium">
             {NAV_ITEMS.map((item) => {
               const active = pathname === item.to;
               return (
                 <Link
                   key={item.to}
                   to={item.to}
-                  className={`px-3 py-1.5 rounded-pill whitespace-nowrap transition-colors ${
+                  className={`px-3.5 py-1.5 rounded-pill whitespace-nowrap transition-colors ${
                     active
                       ? 'bg-chakra-500 text-always-white font-semibold shadow-card'
                       : 'text-mist-300 hover:text-white'
@@ -53,37 +54,39 @@ export const AppHeader: React.FC = () => {
           </nav>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <Pill variant="live" className="hidden xl:inline-flex" />
-          <Pill
-            variant={connectionStatus === 'connected' ? 'connected' : 'cached'}
-            className="hidden sm:inline-flex"
-          />
+        <div className="flex items-center gap-2.5 shrink-0">
+          <span
+            className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-pill border border-white/10 text-[11px] font-mono text-mist-300"
+            title="Live backend WebSocket status"
+          >
+            <span className={`w-2 h-2 rounded-full ${isConnected ? 'bg-risk-low animate-pulse' : 'bg-risk-high'}`} />
+            <span>{isConnected ? 'Live' : 'Syncing'}</span>
+          </span>
+
           <button
             type="button"
             onClick={() => setVoiceAgentOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-pill bg-saffron-500 hover:bg-saffron-600 text-always-white text-xs font-mono font-semibold transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-pill bg-saffron-500 hover:bg-saffron-600 text-always-white text-xs font-semibold transition-colors whitespace-nowrap"
             title="Launch Sarathi Voice Agent"
           >
             <Mic className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Sarathi Voice</span>
+            <span className="hidden sm:inline">Sarathi</span>
           </button>
+
           <ThemeToggle />
         </div>
       </header>
 
-      {/* Compact mobile/tablet tab bar */}
-      <nav className="flex lg:hidden items-center gap-1.5 overflow-x-auto px-4 py-2 bg-night-900 border-b border-white/10 text-xs font-mono">
+      {/* Tablet-only sub-nav (mobile phones use native bottom tab bar) */}
+      <nav className="hidden sm:flex lg:hidden items-center gap-1.5 overflow-x-auto px-4 py-2 bg-night-900 border-b border-white/10 text-xs font-medium">
         {NAV_ITEMS.map((item) => {
           const active = pathname === item.to;
           return (
             <Link
               key={item.to}
               to={item.to}
-              className={`px-2.5 py-1 rounded-pill whitespace-nowrap ${
-                active
-                  ? 'bg-chakra-500 text-always-white font-semibold'
-                  : 'text-mist-300'
+              className={`px-3 py-1 rounded-pill whitespace-nowrap ${
+                active ? 'bg-chakra-500 text-always-white font-semibold' : 'text-mist-300'
               }`}
             >
               {item.label}

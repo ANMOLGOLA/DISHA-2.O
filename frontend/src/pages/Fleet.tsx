@@ -16,6 +16,7 @@ import {
   FastForward,
 } from 'lucide-react';
 import { AppHeader } from '../components/layout/AppHeader';
+import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
 import { useAppStore } from '../store/useAppStore';
@@ -208,6 +209,7 @@ export default function Fleet() {
 
       <VoiceAgentHUD />
       <VoiceOrb />
+      <MobileBottomNav />
     </div>
   );
 }

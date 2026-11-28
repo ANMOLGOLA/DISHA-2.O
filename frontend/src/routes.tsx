@@ -9,6 +9,7 @@ const FieldReport = lazy(() => import('./pages/FieldReport'));
 const AboutModel = lazy(() => import('./pages/AboutModel'));
 const DriverHUD = lazy(() => import('./pages/DriverHUD'));
 const AdminMode = lazy(() => import('./pages/AdminMode'));
+const DriverRegister = lazy(() => import('./pages/DriverRegister'));
 
 const PageLoader = () => (
   <div className="min-h-screen flex items-center justify-center bg-night-950">
@@ -51,6 +52,14 @@ export const AppRoutes: React.FC = () => {
         element={
           <Suspense fallback={<PageLoader />}>
             <DriverHUD />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/register"
+        element={
+          <Suspense fallback={<PageLoader />}>
+            <DriverRegister />
           </Suspense>
         }
       />

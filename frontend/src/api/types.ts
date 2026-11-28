@@ -222,3 +222,43 @@ export interface ModelMeta {
   last_trained: string;
   data_sources: string[];
 }
+
+export interface DigiLockerVerifyResponse {
+  verified: boolean;
+  provider: string;
+  digilocker_ref_id: string;
+  license_number: string;
+  holder_name: string;
+  issuing_rto: string;
+  vehicle_class: string;
+  valid_upto: string;
+  verified_at: string;
+}
+
+export interface DriverRegistrationPayload {
+  full_name: string;
+  phone: string;
+  truck_number: string;
+  license_number: string;
+  license_photo?: string | null;
+  company_name: string;
+  digilocker_verified: boolean;
+  digilocker_ref_id?: string | null;
+  digilocker_rto?: string | null;
+}
+
+export interface DriverRecord {
+  id: string;
+  full_name: string;
+  phone: string;
+  truck_number: string;
+  license_number: string;
+  license_photo?: string | null;
+  company_name: string;
+  digilocker_status: 'verified' | 'pending';
+  digilocker_ref_id?: string | null;
+  digilocker_rto?: string | null;
+  admin_approval: 'pending' | 'approved' | 'flagged';
+  vdo_stream_id: string;
+  created_at: string;
+}

@@ -6,20 +6,16 @@ import { BeforeAfter } from '../components/landing/BeforeAfter';
 import { Footer } from '../components/landing/Footer';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { VoiceOrb } from '../components/voice/VoiceOrb';
+import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 
 export const Landing: React.FC = () => {
   return (
-    <div className="min-h-screen bg-night-950 text-white font-sans selection:bg-chakra-500 selection:text-white scroll-smooth">
+    <div className="min-h-screen pb-16 sm:pb-0 bg-night-950 text-white font-sans selection:bg-chakra-500 selection:text-white scroll-smooth">
       <Nav />
 
       <main>
-        {/* Full-bleed NER mountain highway hero + live corridor animation */}
         <Hero />
-
-        {/* Cinematic viaduct truck showcase + 4 clean workspace cards */}
         <VisualShowcase />
-
-        {/* Interactive Before/After drag comparison */}
         <BeforeAfter />
       </main>
 
@@ -27,6 +23,7 @@ export const Landing: React.FC = () => {
 
       <VoiceAgentHUD />
       <VoiceOrb />
+      <MobileBottomNav />
     </div>
   );
 };

@@ -1,0 +1,53 @@
+{
+  "name": "DISHA — Safe Highway & Fleet Advisor",
+  "short_name": "DISHA दिशा",
+  "description": "AI landslide, flood, weather, Sarathi voice guidance, and fleet MDVR command for North-East India highways.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#070D1F",
+  "theme_color": "#070D1F",
+  "categories": ["navigation", "travel", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/pwa-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Driver Mode",
+      "short_name": "Driver",
+      "url": "/driver"
+    },
+    {
+      "name": "Driver Registration",
+      "short_name": "Register",
+      "url": "/register"
+    },
+    {
+      "name": "Admin Fleet & MDVR",
+      "short_name": "Admin",
+      "url": "/admin"
+    },
+    {
+      "name": "Live Corridor Map",
+      "short_name": "Console",
+      "url": "/console"
+    }
+  ]
+}
