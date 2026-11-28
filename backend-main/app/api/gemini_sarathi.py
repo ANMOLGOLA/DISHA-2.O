@@ -80,7 +80,8 @@ async def ask_gemini_sarathi(
         "contents": contents,
         "generationConfig": {
             "temperature": 0.65,
-            "maxOutputTokens": 220,
+            "maxOutputTokens": 400,
+            "thinkingConfig": {"thinkingBudget": 0},
         },
     }
 
