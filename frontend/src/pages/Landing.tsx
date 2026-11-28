@@ -1,7 +1,6 @@
 import React from 'react';
 import { Nav } from '../components/landing/Nav';
 import { Hero } from '../components/landing/Hero';
-import { VisualShowcase } from '../components/landing/VisualShowcase';
 import { BeforeAfter } from '../components/landing/BeforeAfter';
 import { Footer } from '../components/landing/Footer';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
@@ -14,8 +13,10 @@ export const Landing: React.FC = () => {
       <Nav />
 
       <main>
+        {/* Full-screen 4-image NER slideshow + minimal native-app dock */}
         <Hero />
-        <VisualShowcase />
+
+        {/* Single visual interactive comparison below the fold */}
         <BeforeAfter />
       </main>
 
