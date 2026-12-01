@@ -3,6 +3,7 @@
  */
 
 export type RiskLevel = 'Low' | 'High' | 'Blocked';
+export type BackendRiskLevel = 'low' | 'moderate' | 'high' | 'blocked';
 
 export interface Place {
   id: string;
@@ -34,9 +35,11 @@ export interface Segment {
   seg_id: string;
   name: string;
   risk: RiskLevel;
+  backend_risk?: BackendRiskLevel;
   probability: number;
   confidence: number; // 0 to 1
   reasons: SegmentReason[];
+  rawReasons?: string[];
   override: boolean;
   updated_at: string;
   coordinates: [number, number][]; // [lat, lon] tuples for Leaflet
@@ -47,22 +50,32 @@ export interface Segment {
   weather?: SegmentWeather | null;
 }
 
-export type RouteMode = 'fastest' | 'safest' | 'compare';
+export type BackendRoutePreference = 'safest' | 'balanced' | 'fastest';
+export type RouteMode = BackendRoutePreference | 'compare';
 
 export interface RouteDetails {
   id: string;
   name: string;
-  mode: 'fastest' | 'safest';
+  mode: BackendRoutePreference;
+  route_type?: string;
+  status?: string;
   path: [number, number][]; // [lat, lon]
   distance_km: number;
   eta_min: number;
   risk_exposure: number; // 0 to 100
+  aggregate_risk_score: number; // 0 to 1
+  risk_level: BackendRiskLevel;
+  segment_ids: string[];
+  advisories: string[];
+  geometry_source?: string;
   low_risk_km: number;
+  moderate_risk_km?: number;
   high_risk_km: number;
   blocked_km: number;
   blocked_avoided: boolean;
   summary: string;
   recommended?: boolean;
+  recommended_for?: BackendRoutePreference[];
   delay_min?: number;
 }
 
@@ -73,12 +86,18 @@ export interface RouteDelta {
 
 export interface RouteResponse {
   mode: RouteMode;
+  origin?: string;
+  destination?: string;
   routes: RouteDetails[];
   delta?: RouteDelta;
   route_status?: string;
   alternate_available?: boolean;
   message?: string | null;
   recommended_route_id?: string | null;
+  data_source?: string;
+  geometry_source?: string;
+  is_live?: boolean;
+  generated_at?: string;
 }
 
 export interface RouteRequest {
@@ -109,6 +128,7 @@ export interface SimulateResponse {
 export interface Vehicle {
   id: string;
   name: string;
+  callsign?: string;
   cargo: string;
   status: 'On Route' | 'Rerouted' | 'Holding' | 'Delivered';
   current_km: number;
@@ -121,11 +141,18 @@ export interface Vehicle {
   active_segment_id: string;
   assigned_route_id?: string | null;
   speed_kmh?: number;
+  lat?: number;
+  lng?: number;
+  heading_deg?: number;
+  data_source?: 'simulated' | 'cached' | 'live';
+  is_live?: boolean;
+  updated_at?: string;
 }
 
 export interface AdminTruck {
   id: string;
   reg: string;
+  callsign?: string;
   driver: string;
   cargo: string;
   corridor: string;
@@ -133,6 +160,7 @@ export interface AdminTruck {
   speedKmh: number;
   lat: number;
   lng: number;
+  heading_deg?: number;
   dmsStatus: 'Attentive' | 'Drowsiness Watch' | 'Clear';
   adasStatus: 'Lane Locked' | 'Slippery Road' | 'Bypass Active';
   cargoTemp: string;
@@ -142,6 +170,12 @@ export interface AdminTruck {
   eta_min?: number;
   delay_min?: number;
   current_segment_id?: string | null;
+  assigned_route_id?: string | null;
+  origin?: string;
+  destination?: string;
+  data_source?: 'simulated' | 'cached' | 'live';
+  is_live?: boolean;
+  updated_at?: string;
 }
 
 export interface WeatherStop {
@@ -264,3 +298,122 @@ export interface DriverRecord {
   vdo_stream_id: string;
   created_at: string;
 }
+
+export type SarathiAudioFormat = 'wav' | 'mp3' | 'ogg' | 'opus' | 'webm' | 'flac' | 'aac' | 'm4a';
+
+export type SarathiVoiceLanguageCode = 'hi-IN' | 'unknown';
+
+export type SarathiRoutePreference = 'safest' | 'balanced' | 'fastest';
+
+export type SarathiVoiceIntent =
+  | 'corridor_weather'
+  | 'road_risk'
+  | 'route_options'
+  | 'detour'
+  | 'vehicle_trip'
+  | 'unsupported';
+
+export interface SarathiVoiceQueryRequest {
+  audio_base64: string;
+  audio_format: SarathiAudioFormat;
+  language_code?: SarathiVoiceLanguageCode;
+  vehicle_id?: string | null;
+  origin?: string;
+  destination?: string;
+  preference?: SarathiRoutePreference;
+}
+
+export interface SarathiVoiceProvenance {
+  corridor_id: string;
+  data_source: 'simulated' | 'cached' | 'live';
+  is_live: boolean;
+  weather_data_source?: 'simulated' | 'cached' | 'live' | null;
+  weather_is_live?: boolean | null;
+  weather_provider?: string | null;
+  geometry_source?: 'simulated_placeholder' | 'cached_approximate' | 'cached_osm' | null;
+  stt_provider: string;
+  tts_provider: string;
+  sources_used: string[];
+  generated_at: string;
+}
+
+export interface SarathiVoiceQueryResponse {
+  transcript: string;
+  detected_language?: string | null;
+  intent: SarathiVoiceIntent;
+  supported: boolean;
+  answer_text: string;
+  audio_base64: string;
+  audio_format: string;
+  audio_mime_type: string;
+  stt_model: string;
+  tts_model: string;
+  tts_speaker: string;
+  vehicle_id?: string | null;
+  provenance: SarathiVoiceProvenance;
+}
+
+export type UserRole = 'driver' | 'admin';
+
+export interface UserPublic {
+  id: string;
+  email: string;
+  full_name: string;
+  role: UserRole;
+  assigned_vehicle_id: string | null;
+  created_at: string;
+}
+
+export interface AuthSessionResponse {
+  access_token: string;
+  token_type: 'bearer';
+  expires_at: string;
+  user: UserPublic;
+}
+
+export interface DriverAccountRegisterPayload {
+  email: string;
+  password: string;
+  full_name: string;
+}
+
+export interface AdminAccountRegisterPayload {
+  email: string;
+  password: string;
+  full_name: string;
+  invite_code: string;
+}
+
+export interface LoginPayload {
+  email: string;
+  password: string;
+  expected_role?: UserRole;
+}
+
+export interface DriverVehicleResponse {
+  assigned: boolean;
+  status: 'assigned' | 'pending_assignment';
+  vehicle: {
+    id: string;
+    callsign?: string;
+    name?: string;
+    vehicle_type?: string;
+    route_id?: string | null;
+    progress?: number;
+    speed_kmh?: number;
+    eta_min?: number;
+    delay_min?: number;
+    status?: string;
+    lat?: number;
+    lon?: number;
+    driver_name?: string;
+    cargo?: string;
+  } | null;
+  message: string | null;
+}
+
+export interface AuthDriversListResponse {
+  count: number;
+  drivers: UserPublic[];
+}
+

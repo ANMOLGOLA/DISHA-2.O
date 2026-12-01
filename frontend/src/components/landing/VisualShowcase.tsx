@@ -130,7 +130,7 @@ export const VisualShowcase: React.FC = () => {
               </button>
 
               <Link
-                to="/register"
+                to="/driver/kyc"
                 className="inline-flex items-center gap-2 px-5 py-3 rounded-pill bg-white/15 hover:bg-white/25 border border-white/25 backdrop-blur-md text-always-white font-semibold text-sm transition-colors"
               >
                 <UserCheck className="w-4 h-4" />

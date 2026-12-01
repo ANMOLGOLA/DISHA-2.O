@@ -1,7 +1,8 @@
 """Health and metadata endpoints for DISHA."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.deps import require_admin
 from app.core.constants import (
     CORRIDOR_ID,
     CORRIDOR_NAME,
@@ -10,6 +11,7 @@ from app.core.constants import (
     PLANNED_CORE_ENDPOINTS,
 )
 from app.db.database import check_db_ready, get_data_mode, set_data_mode
+from app.schemas.auth import UserPublic
 from app.schemas.meta import (
     HealthResponse,
     MetaResponse,
@@ -77,7 +79,11 @@ async def get_meta(request: Request) -> MetaResponse:
 
 
 @router.post("/meta/mode", response_model=ModeUpdateResponse)
-async def update_mode(payload: ModeUpdateRequest, request: Request) -> ModeUpdateResponse:
+async def update_mode(
+    payload: ModeUpdateRequest,
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> ModeUpdateResponse:
     """Switch active data mode ('simulated', 'cached', or 'live' if configured) and emit an event."""
     settings = request.app.state.settings
     event_bus = request.app.state.event_bus

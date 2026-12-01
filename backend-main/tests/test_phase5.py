@@ -1,6 +1,8 @@
 """Phase 5 verification tests: simulated disruption activation, before/after rerouting, no-detour, WS events, reset, repeatability."""
 
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from fastapi.testclient import TestClient
 
@@ -8,10 +10,29 @@ from app.core.config import Settings
 from app.main import create_app
 
 
-def _make_client(tmp_path: Path) -> TestClient:
+@contextmanager
+def _make_client(tmp_path: Path) -> Iterator[TestClient]:
     db_file = tmp_path / "test_phase5.db"
-    cfg = Settings(db_path=str(db_file), data_mode="simulated")
-    return TestClient(create_app(settings=cfg))
+    cfg = Settings(
+        _env_file=None,
+        db_path=str(db_file),
+        data_mode="simulated",
+        auth_secret_key="test-phase5-secret-key",
+        admin_invite_code="phase5-invite",
+    )
+    with TestClient(create_app(settings=cfg)) as client:
+        reg = client.post(
+            "/auth/register/admin",
+            json={
+                "email": "admin@phase5.test",
+                "password": "StrongPassword!123",
+                "full_name": "Phase5 Admin",
+                "invite_code": "phase5-invite",
+            },
+        )
+        assert reg.status_code == 201
+        client.headers["Authorization"] = f"Bearer {reg.json()['access_token']}"
+        yield client
 
 
 def test_simulate_detour_demo_changes_recommended_route_and_emits_ws_events(tmp_path: Path) -> None:

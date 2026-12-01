@@ -1,5 +1,15 @@
 """Pydantic v2 API contract schemas for DISHA."""
 
+from app.schemas.auth import (
+    AdminAccountRegisterRequest,
+    AuthSessionResponse,
+    DriverAccountRegisterRequest,
+    DriversListResponse,
+    DriverVehicleAssignmentRequest,
+    DriverVehicleResponse,
+    LoginRequest,
+    UserPublic,
+)
 from app.schemas.common import LatLng
 from app.schemas.corridor import (
     GeoJsonLineStringGeometry,
@@ -30,8 +40,19 @@ from app.schemas.simulation import (
     SimulateResetResponse,
     SimulateResponse,
 )
+from app.schemas.voice import (
+    SarathiVoiceQueryRequest,
+    SarathiVoiceQueryResponse,
+    VoiceProvenance,
+)
 
 __all__ = [
+    "AdminAccountRegisterRequest",
+    "AuthSessionResponse",
+    "DriverAccountRegisterRequest",
+    "DriversListResponse",
+    "DriverVehicleAssignmentRequest",
+    "DriverVehicleResponse",
     "EventItem",
     "EventsResponse",
     "FleetResponse",
@@ -41,6 +62,7 @@ __all__ = [
     "GeoJsonLineStringGeometry",
     "HealthResponse",
     "LatLng",
+    "LoginRequest",
     "MetaResponse",
     "ModeUpdateRequest",
     "ModeUpdateResponse",
@@ -49,6 +71,8 @@ __all__ = [
     "RouteOption",
     "RouteRequest",
     "RouteResponse",
+    "SarathiVoiceQueryRequest",
+    "SarathiVoiceQueryResponse",
     "SegmentDetail",
     "SegmentFeatureProperties",
     "SegmentGeoJsonFeature",
@@ -57,5 +81,7 @@ __all__ = [
     "SimulateRequest",
     "SimulateResetResponse",
     "SimulateResponse",
+    "UserPublic",
+    "VoiceProvenance",
     "WebSocketFrame",
 ]

@@ -10,6 +10,25 @@ from app.core.config import Settings
 from app.main import create_app
 
 
+def _auth_admin(client: TestClient) -> None:
+    resp = client.post(
+        "/auth/register/admin",
+        json={
+            "email": "admin@phase3.test",
+            "password": "StrongPassword!123",
+            "full_name": "Phase3 Admin",
+            "invite_code": "phase3-invite",
+        },
+    )
+    if resp.status_code == 409:
+        resp = client.post(
+            "/auth/login/admin",
+            json={"email": "admin@phase3.test", "password": "StrongPassword!123"},
+        )
+    assert resp.status_code in (200, 201)
+    client.headers["Authorization"] = f"Bearer {resp.json()['access_token']}"
+
+
 def test_simulated_weather_provenance_no_network(tmp_path: Path, monkeypatch) -> None:
     def fail_network(*args, **kwargs):
         raise AssertionError("Simulated mode must not make outbound HTTP requests")
@@ -39,8 +58,14 @@ def test_cached_weather_mode_works_offline_without_internet(tmp_path: Path, monk
 
     monkeypatch.setattr(httpx, "get", fail_network)
 
-    cfg = Settings(db_path=str(tmp_path / "cached.db"), data_mode="simulated")
+    cfg = Settings(
+        db_path=str(tmp_path / "cached.db"),
+        data_mode="simulated",
+        auth_secret_key="phase3-test-secret-key-at-least-32-bytes",
+        admin_invite_code="phase3-invite",
+    )
     with TestClient(create_app(settings=cfg)) as client:
+        _auth_admin(client)
         mode_resp = client.post("/meta/mode", json={"mode": "cached"})
         assert mode_resp.status_code == 200
         assert mode_resp.json()["mode"] == "cached"
@@ -83,8 +108,14 @@ def test_cached_mode_missing_cache_falls_back_to_simulated_honestly(tmp_path: Pa
 
 def test_live_mode_rejected_when_unconfigured_and_falls_back_when_unreachable(tmp_path: Path, monkeypatch) -> None:
     # 1. Default config has live_weather_enabled=False -> 'live' rejected with 422
-    cfg_disabled = Settings(db_path=str(tmp_path / "disabled.db"), data_mode="simulated")
+    cfg_disabled = Settings(
+        db_path=str(tmp_path / "disabled.db"),
+        data_mode="simulated",
+        auth_secret_key="phase3-test-secret-key-at-least-32-bytes",
+        admin_invite_code="phase3-invite",
+    )
     with TestClient(create_app(settings=cfg_disabled)) as client:
+        _auth_admin(client)
         resp = client.post("/meta/mode", json={"mode": "live"})
         assert resp.status_code == 422
 
@@ -98,8 +129,11 @@ def test_live_mode_rejected_when_unconfigured_and_falls_back_when_unreachable(tm
         db_path=str(tmp_path / "enabled_fail.db"),
         data_mode="simulated",
         live_weather_enabled=True,
+        auth_secret_key="phase3-test-secret-key-at-least-32-bytes",
+        admin_invite_code="phase3-invite",
     )
     with TestClient(create_app(settings=cfg_enabled)) as client:
+        _auth_admin(client)
         mode_resp = client.post("/meta/mode", json={"mode": "live"})
         assert mode_resp.status_code == 200
         assert mode_resp.json()["mode"] == "live"

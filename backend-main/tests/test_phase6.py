@@ -1,6 +1,8 @@
 """Phase 6 verification tests: Portal 1 simulated fleet, deterministic step, WS updates, disruption rerouting, no-detour."""
 
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
 
 from fastapi.testclient import TestClient
 
@@ -8,10 +10,29 @@ from app.core.config import Settings
 from app.main import create_app
 
 
-def _make_client(tmp_path: Path) -> TestClient:
+@contextmanager
+def _make_client(tmp_path: Path) -> Iterator[TestClient]:
     db_file = tmp_path / "test_phase6.db"
-    cfg = Settings(db_path=str(db_file), data_mode="simulated")
-    return TestClient(create_app(settings=cfg))
+    cfg = Settings(
+        _env_file=None,
+        db_path=str(db_file),
+        data_mode="simulated",
+        auth_secret_key="test-phase6-secret-key",
+        admin_invite_code="phase6-invite",
+    )
+    with TestClient(create_app(settings=cfg)) as client:
+        reg = client.post(
+            "/auth/register/admin",
+            json={
+                "email": "admin@phase6.test",
+                "password": "StrongPassword!123",
+                "full_name": "Phase6 Admin",
+                "invite_code": "phase6-invite",
+            },
+        )
+        assert reg.status_code == 201
+        client.headers["Authorization"] = f"Bearer {reg.json()['access_token']}"
+        yield client
 
 
 def test_fleet_list_and_vehicle_detail_provenance(tmp_path: Path) -> None:

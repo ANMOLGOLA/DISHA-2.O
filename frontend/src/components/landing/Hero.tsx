@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Mic,
@@ -9,6 +9,8 @@ import {
   UserCheck,
   CheckCircle2,
   MapPin,
+  LogIn,
+  Truck,
 } from 'lucide-react';
 import { Button } from '../ui/Button';
 import { InstallAppModal } from '../pwa/InstallAppModal';
@@ -36,7 +38,8 @@ const HERO_SLIDES: HeroSlide[] = [
 ];
 
 export const Hero: React.FC = () => {
-  const { theme, setVoiceAgentOpen, lang } = useAppStore();
+  const navigate = useNavigate();
+  const { theme, authUser, setVoiceAgentOpen, lang } = useAppStore();
   const t = TRANSLATIONS[lang];
   const isLight = theme === 'light';
   const reducedMotion = useReducedMotion();
@@ -182,11 +185,24 @@ export const Hero: React.FC = () => {
 
         {/* 4-Tile App Dock — Instant 1-Tap Access on Mobile & Desktop */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-          {[
-            { to: '/driver', title: t.navDriver, sub: t.tileDriverSub, icon: Navigation },
-            { to: '/register', title: t.navRegister, sub: t.tileKycSub, icon: UserCheck },
-            { to: '/admin', title: t.navAdmin, sub: t.tileAdminSub, icon: Shield },
-          ].map((tile) => {
+          {(authUser?.role === 'admin'
+            ? [
+                { to: '/admin', title: t.navAdmin, sub: t.tileAdminSub, icon: Shield },
+                { to: '/fleet', title: t.navFleet, sub: 'Fleet & step simulation', icon: Truck },
+                { to: '/console', title: t.navMap, sub: t.heroOpenMap, icon: Navigation },
+              ]
+            : authUser?.role === 'driver'
+              ? [
+                  { to: '/driver', title: t.navDriver, sub: t.tileDriverSub, icon: Navigation },
+                  { to: '/driver/kyc', title: t.navRegister, sub: t.tileKycSub, icon: UserCheck },
+                  { to: '/console', title: t.navMap, sub: t.heroOpenMap, icon: Truck },
+                ]
+              : [
+                  { to: '/login?role=driver', title: t.navDriver, sub: t.tileDriverSub, icon: Navigation },
+                  { to: '/login?role=admin', title: t.navAdmin, sub: t.tileAdminSub, icon: Shield },
+                  { to: '/register', title: 'Register Account', sub: 'Driver or Admin invite', icon: LogIn },
+                ]
+          ).map((tile) => {
             const Icon = tile.icon;
             return (
               <Link
@@ -210,7 +226,13 @@ export const Hero: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setVoiceAgentOpen(true)}
+            onClick={() => {
+              if (!authUser) {
+                navigate('/login');
+                return;
+              }
+              setVoiceAgentOpen(true);
+            }}
             className={`group p-3.5 sm:p-4 rounded-[16px] border backdrop-blur-xl transition-all flex items-center gap-3 text-left ${isLight
                 ? 'bg-white/90 hover:bg-white border-saffron-500/35 text-ink-900 shadow-sm'
                 : 'bg-night-900/80 hover:bg-night-800/90 border-saffron-500/35 text-always-white'
@@ -221,7 +243,9 @@ export const Hero: React.FC = () => {
             </div>
             <div className="min-w-0">
               <p className="font-display font-bold text-sm leading-tight truncate">{t.tileVoiceTitle}</p>
-              <p className="text-[11px] text-mist-300 truncate mt-0.5">{t.tileVoiceSub}</p>
+              <p className="text-[11px] text-mist-300 truncate mt-0.5">
+                {authUser ? t.tileVoiceSub : 'Sign in to use voice'}
+              </p>
             </div>
           </button>
         </div>

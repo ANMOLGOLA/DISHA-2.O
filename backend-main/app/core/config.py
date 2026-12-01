@@ -2,12 +2,14 @@
 
 from functools import lru_cache
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
-from pydantic import Field
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.core.constants import CORRIDOR_ID, CORRIDOR_NAME, DataMode
+
+_BACKEND_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 class Settings(BaseSettings):
@@ -15,7 +17,7 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="DISHA_",
-        env_file=".env",
+        env_file=str(_BACKEND_ENV_FILE),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -53,6 +55,42 @@ class Settings(BaseSettings):
 
     event_history_limit: int = 200
     ws_replay_limit: int = 20
+
+    # Sarvam AI voice pipeline settings (API key read from SARVAM_API_KEY env/.env; never exposed)
+    sarvam_api_key: Optional[str] = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("SARVAM_API_KEY", "DISHA_SARVAM_API_KEY"),
+    )
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_stt_mode: str = "codemix"
+    sarvam_tts_model: str = "bulbul:v3"
+    sarvam_tts_speaker: str = "shubh"
+    sarvam_tts_codec: str = "wav"
+    sarvam_timeout_sec: float = 15.0
+
+    # Authentication & role-based access settings (stored in env/.env; never hardcoded)
+    auth_secret_key: Optional[str] = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("DISHA_AUTH_SECRET_KEY", "AUTH_SECRET_KEY"),
+    )
+    auth_token_ttl_min: int = 480
+    admin_invite_code: Optional[str] = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("DISHA_ADMIN_INVITE_CODE", "ADMIN_INVITE_CODE"),
+    )
+    seed_admin_email: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("DISHA_SEED_ADMIN_EMAIL", "SEED_ADMIN_EMAIL"),
+    )
+    seed_admin_password: Optional[str] = Field(
+        default=None,
+        repr=False,
+        validation_alias=AliasChoices("DISHA_SEED_ADMIN_PASSWORD", "SEED_ADMIN_PASSWORD"),
+    )
+    seed_admin_name: str = "DISHA Admin"
 
 
 @lru_cache(maxsize=1)

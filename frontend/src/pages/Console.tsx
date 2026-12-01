@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAppStore } from '../store/useAppStore';
 import { TricolourHairline } from '../components/brand/TricolourHairline';
 import { Logo } from '../components/brand/Logo';
@@ -22,11 +22,16 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
+  Lock,
+  LogOut,
 } from 'lucide-react';
 
 export const Console: React.FC = () => {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const {
+    authUser,
+    logout,
     fetchInitialData,
     configureTrip,
     connectWebSocket,
@@ -76,25 +81,61 @@ export const Console: React.FC = () => {
 
           <nav className="hidden lg:flex items-center gap-1 p-1 bg-night-950 rounded-pill border border-white/10 text-xs font-medium">
             {[
-              { to: '/console', label: t.navMap, active: true },
-              { to: '/driver', label: t.navDriver, active: false },
-              { to: '/register', label: t.navRegister, active: false },
-              { to: '/admin', label: t.navAdmin, active: false },
-              { to: '/fleet', label: t.navFleet, active: false },
-              { to: '/report', label: t.navReport, active: false },
-            ].map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`px-3 py-1.5 rounded-pill whitespace-nowrap transition-colors ${
-                  item.active
-                    ? 'bg-chakra-500 text-always-white font-semibold shadow-card'
-                    : 'text-mist-300 hover:text-white'
-                }`}
-              >
-                {item.label}
-              </Link>
-            ))}
+              { to: '/console', label: t.navMap, active: true, locked: false },
+              {
+                to: '/driver',
+                label: t.navDriver,
+                active: false,
+                locked: authUser?.role === 'admin',
+                lockReason: 'Locked while in Admin Mode',
+              },
+              {
+                to: '/driver/kyc',
+                label: t.navRegister,
+                active: false,
+                locked: authUser?.role === 'admin',
+                lockReason: 'Locked while in Admin Mode',
+              },
+              {
+                to: '/admin',
+                label: t.navAdmin,
+                active: false,
+                locked: authUser?.role !== 'admin',
+                lockReason: 'Locked while in Driver Mode',
+              },
+              {
+                to: '/fleet',
+                label: t.navFleet,
+                active: false,
+                locked: authUser?.role !== 'admin',
+                lockReason: 'Locked while in Driver Mode',
+              },
+              { to: '/report', label: t.navReport, active: false, locked: false },
+            ].map((item) =>
+              item.locked ? (
+                <span
+                  key={item.to}
+                  aria-disabled="true"
+                  title={item.lockReason}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-pill whitespace-nowrap text-mist-300/40 cursor-not-allowed select-none"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>{item.label}</span>
+                </span>
+              ) : (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  className={`px-3 py-1.5 rounded-pill whitespace-nowrap transition-colors ${
+                    item.active
+                      ? 'bg-chakra-500 text-always-white font-semibold shadow-card'
+                      : 'text-mist-300 hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              )
+            )}
           </nav>
         </div>
 
@@ -135,13 +176,27 @@ export const Console: React.FC = () => {
             <span className="hidden sm:inline">{t.sarathi}</span>
           </button>
 
+          {authUser && (
+            <button
+              type="button"
+              onClick={async () => {
+                await logout();
+                navigate('/login', { replace: true });
+              }}
+              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-pill border border-white/15 hover:bg-white/10 text-mist-300 hover:text-white text-xs font-medium transition-colors"
+              title="Sign out"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+            </button>
+          )}
+
           <LanguageSwitcher compact />
           <ThemeToggle />
         </div>
       </header>
 
       {/* Active Driver Trip Banner (when launched from Driver Portal) */}
-      {activeTripBanner && (
+      {activeTripBanner && authUser?.role === 'driver' && (
         <div className="px-4 py-2 bg-risk-low/15 border-b border-risk-low/30 flex items-center justify-between text-xs font-medium shrink-0">
           <span className="inline-flex items-center gap-2 text-risk-low font-semibold">
             <ShieldCheck className="w-4 h-4 shrink-0" />
@@ -173,7 +228,7 @@ export const Console: React.FC = () => {
 
           <CorridorMap />
           <Toasts />
-          <SimulatorDock />
+          {authUser?.role === 'admin' && <SimulatorDock />}
           <DispatcherChat />
         </main>
 

@@ -1,8 +1,9 @@
 """Disruption simulation endpoints: POST /simulate and POST /simulate/reset."""
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from app.api.deps import get_effective_mode, get_simulation_service
+from app.api.deps import get_effective_mode, get_simulation_service, require_admin
+from app.schemas.auth import UserPublic
 from app.schemas.simulation import (
     SimulateRequest,
     SimulateResetResponse,
@@ -15,7 +16,11 @@ router = APIRouter(tags=["simulation"])
 
 
 @router.post("/simulate", response_model=SimulateResponse)
-async def simulate_disruption(payload: SimulateRequest, request: Request) -> SimulateResponse:
+async def simulate_disruption(
+    payload: SimulateRequest,
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> SimulateResponse:
     """Activate a deterministic simulated disruption, recompute routes, and emit events."""
     try:
         return await get_simulation_service(request).activate(
@@ -28,6 +33,9 @@ async def simulate_disruption(payload: SimulateRequest, request: Request) -> Sim
 
 
 @router.post("/simulate/reset", response_model=SimulateResetResponse)
-async def reset_simulations(request: Request) -> SimulateResetResponse:
+async def reset_simulations(
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> SimulateResetResponse:
     """Clear simulated disruptions, restore baseline segment state, and emit a reset event."""
     return await get_simulation_service(request).reset()

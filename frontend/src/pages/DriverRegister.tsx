@@ -52,13 +52,13 @@ function compressImageFile(file: File): Promise<string> {
 }
 
 export default function DriverRegister() {
-  const { theme, lang } = useAppStore();
+  const { theme, lang, authUser } = useAppStore();
   const t = TRANSLATIONS[lang];
   const isDark = theme === 'dark';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [fullName, setFullName] = useState('');
+  const [fullName, setFullName] = useState(authUser?.full_name || '');
   const [phone, setPhone] = useState('');
   const [truckNumber, setTruckNumber] = useState('');
   const [companyName, setCompanyName] = useState('North-East Highway Logistics');
@@ -198,19 +198,19 @@ export default function DriverRegister() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               <Link
-                to="/admin"
+                to="/driver"
                 className="flex items-center justify-center gap-2 py-3.5 px-5 rounded-card bg-saffron-500 hover:bg-saffron-600 text-always-white font-semibold text-sm transition-colors"
               >
-                <span>{t.regViewAdmin}</span>
+                <span>{t.regStartDriver}</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
               <Link
-                to="/driver"
+                to="/console"
                 className={`flex items-center justify-center gap-2 py-3.5 px-5 rounded-card border font-semibold text-sm transition-colors ${
                   isDark ? 'border-white/15 bg-night-800 hover:bg-night-800/80' : 'border-ink-900/15 bg-paper-50 hover:bg-ink-900/5'
                 }`}
               >
-                <span>{t.regStartDriver}</span>
+                <span>{t.navMap}</span>
               </Link>
             </div>
           </div>

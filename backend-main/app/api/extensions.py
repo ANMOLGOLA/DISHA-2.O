@@ -15,17 +15,20 @@ import os
 import uuid
 from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.api.deps import (
     get_corridor_service,
+    get_current_user,
     get_effective_mode,
     get_fleet_service,
     get_routing_service,
     get_simulation_service,
+    require_admin,
 )
 from app.db.database import get_connection
+from app.schemas.auth import UserPublic
 from app.schemas.routing import RouteRequest
 from app.schemas.simulation import SimulateRequest
 
@@ -149,7 +152,7 @@ class VoiceHistoryItem(BaseModel):
 class VoiceAskIn(BaseModel):
     prompt: str
     lang: VoiceLang = "en"
-    vehicle_id: Optional[str] = "veh-nh6-01"
+    vehicle_id: Optional[str] = None
     history: List[VoiceHistoryItem] = Field(default_factory=list)
 
 
@@ -178,7 +181,10 @@ class StreamUpdateIn(BaseModel):
 
 
 @router.get("/kpis")
-async def get_kpis(request: Request) -> Dict[str, Any]:
+async def get_kpis(
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> Dict[str, Any]:
     fleet = get_fleet_service(request).list_vehicles()
     features = get_corridor_service(request).list_segment_features(mode=get_effective_mode(request))
     rerouted = sum(1 for v in fleet if v.reroute_status == "rerouted" or v.status == "rerouted")
@@ -248,7 +254,10 @@ async def get_corridor_weather(request: Request) -> List[Dict[str, Any]]:
 
 
 @router.get("/admin/fleet")
-async def get_admin_fleet(request: Request) -> List[Dict[str, Any]]:
+async def get_admin_fleet(
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> List[Dict[str, Any]]:
     vehicles = get_fleet_service(request).list_vehicles()
     enriched: List[Dict[str, Any]] = []
     for v in vehicles:
@@ -304,7 +313,12 @@ async def get_admin_fleet(request: Request) -> List[Dict[str, Any]]:
 
 
 @router.patch("/admin/fleet/{vehicle_id}/stream")
-async def update_admin_stream(vehicle_id: str, payload: StreamUpdateIn, request: Request) -> Dict[str, Any]:
+async def update_admin_stream(
+    vehicle_id: str,
+    payload: StreamUpdateIn,
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> Dict[str, Any]:
     vehicle = get_fleet_service(request).get_vehicle(vehicle_id)
     if vehicle is None:
         raise HTTPException(status_code=404, detail=f"Vehicle '{vehicle_id}' not found.")
@@ -325,7 +339,10 @@ async def update_admin_stream(vehicle_id: str, payload: StreamUpdateIn, request:
 
 
 @router.get("/reports", response_model=List[FieldReportOut])
-async def list_reports(request: Request) -> List[FieldReportOut]:
+async def list_reports(
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> List[FieldReportOut]:
     db_path = request.app.state.settings.db_path
     _ensure_reports_table(db_path)
     with get_connection(db_path) as conn:
@@ -349,7 +366,11 @@ async def list_reports(request: Request) -> List[FieldReportOut]:
 
 
 @router.post("/reports", response_model=FieldReportOut)
-async def create_report(payload: FieldReportCreate, request: Request) -> FieldReportOut:
+async def create_report(
+    payload: FieldReportCreate,
+    request: Request,
+    _: UserPublic = Depends(get_current_user),
+) -> FieldReportOut:
     db_path = request.app.state.settings.db_path
     _ensure_reports_table(db_path)
     now = datetime.now(timezone.utc).isoformat()
@@ -415,10 +436,24 @@ async def create_report(payload: FieldReportCreate, request: Request) -> FieldRe
 
 
 @router.post("/agent/ask", response_model=AgentAskOut)
-async def ask_dispatcher(payload: AgentAskIn, request: Request) -> AgentAskOut:
+async def ask_dispatcher(
+    payload: AgentAskIn,
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+) -> AgentAskOut:
+    if (
+        current_user.role == "driver"
+        and payload.vehicle_id
+        and payload.vehicle_id != current_user.assigned_vehicle_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Drivers can only query their assigned vehicle.",
+        )
+
     mode = get_effective_mode(request)
     features = get_corridor_service(request).list_segment_features(mode=mode)
-    fleet = get_fleet_service(request).list_vehicles()
+    fleet_service = get_fleet_service(request)
     route_res = get_routing_service(request).evaluate_routes(
         RouteRequest(origin="guwahati", destination="silchar", preference="balanced"),
         mode=mode,
@@ -431,20 +466,45 @@ async def ask_dispatcher(payload: AgentAskIn, request: Request) -> AgentAskOut:
     tools = ["corridor.list_segments()", "routing.evaluate_routes(guwahati→silchar)"]
 
     if any(k in q for k in ("truck", "fleet", "medicine", "insulin", "vehicle", "silchar", "eta")):
-        tools.append("fleet.list_vehicles()")
-        v = fleet[0] if fleet else None
-        if v and blocked:
-            ans = (
-                f"Vehicle {v.callsign} ({v.status}) is assigned to {v.assigned_route_id or 'safe alternate'} "
-                f"with ETA {round(v.eta_min)} min (+{round(v.delay_min)} min delay), bypassing {len(blocked)} blocked NH-6 subsegment(s)."
+        if current_user.role == "driver":
+            tools.append("driver.get_assigned_vehicle()")
+            v = (
+                fleet_service.get_vehicle(current_user.assigned_vehicle_id)
+                if current_user.assigned_vehicle_id
+                else None
             )
-        elif v:
-            ans = (
-                f"All {len(fleet)} NH-6 fleet vehicles are operating normally. {v.callsign} is on "
-                f"{v.assigned_route_id} with ETA {round(v.eta_min)} min."
-            )
+            if v is None:
+                ans = "No vehicle is currently assigned to your driver account."
+            elif blocked:
+                ans = (
+                    f"Your assigned vehicle {v.callsign} ({v.status}) is on {v.assigned_route_id or 'safe alternate'} "
+                    f"with ETA {round(v.eta_min)} min (+{round(v.delay_min)} min delay)."
+                )
+            else:
+                ans = (
+                    f"Your assigned vehicle {v.callsign} is on {v.assigned_route_id or 'NH-6'} "
+                    f"with ETA {round(v.eta_min)} min."
+                )
         else:
-            ans = "No fleet vehicles currently active."
+            tools.append("fleet.list_vehicles()")
+            fleet = fleet_service.list_vehicles()
+            v = (
+                fleet_service.get_vehicle(payload.vehicle_id)
+                if payload.vehicle_id
+                else (fleet[0] if fleet else None)
+            )
+            if v and blocked:
+                ans = (
+                    f"Vehicle {v.callsign} ({v.status}) is assigned to {v.assigned_route_id or 'safe alternate'} "
+                    f"with ETA {round(v.eta_min)} min (+{round(v.delay_min)} min delay), bypassing {len(blocked)} blocked NH-6 subsegment(s)."
+                )
+            elif v:
+                ans = (
+                    f"All {len(fleet)} NH-6 fleet vehicles are operating normally. {v.callsign} is on "
+                    f"{v.assigned_route_id} with ETA {round(v.eta_min)} min."
+                )
+            else:
+                ans = "No fleet vehicles currently active."
     elif any(k in q for k in ("rain", "weather", "fog", "storm")):
         tools.append("corridor.weather_summary()")
         max_rain_seg = max(features, key=lambda f: f.properties.weather.rain_mm if f.properties.weather else 0.0)
@@ -476,10 +536,19 @@ async def ask_dispatcher(payload: AgentAskIn, request: Request) -> AgentAskOut:
 
     max_rain_seg = max(features, key=lambda f: f.properties.weather.rain_mm if f.properties.weather else 0.0)
     peak_rain = round(max_rain_seg.properties.weather.rain_mm if max_rain_seg.properties.weather else 0.0, 1)
+    if current_user.role == "driver":
+        assigned_veh = (
+            fleet_service.get_vehicle(current_user.assigned_vehicle_id)
+            if current_user.assigned_vehicle_id
+            else None
+        )
+        visible_fleet = [assigned_veh] if assigned_veh is not None else []
+    else:
+        visible_fleet = fleet_service.list_vehicles()
     fleet_summary = "; ".join(
         f"{v.callsign} ({v.status}, ETA {round(v.eta_min)}m, route {v.assigned_route_id or 'NH-6'})"
-        for v in fleet[:4]
-    ) or "No active vehicles"
+        for v in visible_fleet[:4]
+    ) or ("No vehicle assigned" if current_user.role == "driver" else "No active vehicles")
     blocked_summary = (
         ", ".join(f.properties.name for f in blocked[:3])
         if blocked
@@ -547,7 +616,20 @@ def _extract_route_places(prompt_lower: str) -> tuple[str, str, bool]:
 
 
 @router.post("/voice/ask", response_model=VoiceAskOut)
-async def ask_sarathi_voice(payload: VoiceAskIn, request: Request) -> VoiceAskOut:
+async def ask_sarathi_voice(
+    payload: VoiceAskIn,
+    request: Request,
+    current_user: UserPublic = Depends(get_current_user),
+) -> VoiceAskOut:
+    if (
+        current_user.role == "driver"
+        and payload.vehicle_id
+        and payload.vehicle_id != current_user.assigned_vehicle_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Drivers can only query their assigned vehicle.",
+        )
     mode = get_effective_mode(request)
     features = get_corridor_service(request).list_segment_features(mode=mode)
     origin, destination, mentioned_place = _extract_route_places(payload.prompt.lower())
@@ -847,7 +929,10 @@ def _infer_rto(dl_number: str) -> str:
 
 
 @router.post("/drivers/digilocker/verify", response_model=DigiLockerVerifyOut)
-async def verify_digilocker_dl(payload: DigiLockerVerifyIn) -> DigiLockerVerifyOut:
+async def verify_digilocker_dl(
+    payload: DigiLockerVerifyIn,
+    _: UserPublic = Depends(get_current_user),
+) -> DigiLockerVerifyOut:
     """Sandbox DigiLocker Driving License KYC verification handshake."""
     clean_dl = payload.license_number.strip().upper()
     if len(clean_dl) < 6:
@@ -871,7 +956,10 @@ async def verify_digilocker_dl(payload: DigiLockerVerifyIn) -> DigiLockerVerifyO
 
 
 @router.get("/drivers", response_model=List[DriverRecordOut])
-async def list_registered_drivers(request: Request) -> List[DriverRecordOut]:
+async def list_registered_drivers(
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> List[DriverRecordOut]:
     db_path = request.app.state.settings.db_path
     _ensure_drivers_table(db_path)
     with get_connection(db_path) as conn:
@@ -897,7 +985,11 @@ async def list_registered_drivers(request: Request) -> List[DriverRecordOut]:
 
 
 @router.post("/drivers/register", response_model=DriverRecordOut)
-async def register_driver(payload: DriverRegisterIn, request: Request) -> DriverRecordOut:
+async def register_driver(
+    payload: DriverRegisterIn,
+    request: Request,
+    _: UserPublic = Depends(get_current_user),
+) -> DriverRecordOut:
     db_path = request.app.state.settings.db_path
     _ensure_drivers_table(db_path)
     now = datetime.now(timezone.utc).isoformat()
@@ -961,7 +1053,12 @@ async def register_driver(payload: DriverRegisterIn, request: Request) -> Driver
 
 
 @router.patch("/drivers/{driver_id}/status", response_model=DriverRecordOut)
-async def update_driver_approval(driver_id: str, payload: DriverStatusUpdateIn, request: Request) -> DriverRecordOut:
+async def update_driver_approval(
+    driver_id: str,
+    payload: DriverStatusUpdateIn,
+    request: Request,
+    _: UserPublic = Depends(require_admin),
+) -> DriverRecordOut:
     db_path = request.app.state.settings.db_path
     _ensure_drivers_table(db_path)
     with get_connection(db_path) as conn:

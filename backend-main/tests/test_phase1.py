@@ -16,12 +16,29 @@ from app.schemas.events import EventItem
 def _make_client(tmp_path: Path) -> TestClient:
     db_file = tmp_path / "test_disha.db"
     cfg = Settings(
+        _env_file=None,
         db_path=str(db_file),
         data_mode="simulated",
         cors_origins=["http://localhost:5173"],
+        auth_secret_key="test-phase1-secret-key",
+        admin_invite_code="phase1-invite",
     )
     app = create_app(settings=cfg)
     return TestClient(app)
+
+
+def _auth_as_admin(client: TestClient) -> None:
+    reg = client.post(
+        "/auth/register/admin",
+        json={
+            "email": "admin@phase1.test",
+            "password": "StrongPassword!123",
+            "full_name": "Phase1 Admin",
+            "invite_code": "phase1-invite",
+        },
+    )
+    assert reg.status_code == 201
+    client.headers["Authorization"] = f"Bearer {reg.json()['access_token']}"
 
 
 def test_sqlite_initialized_on_startup(tmp_path: Path) -> None:
@@ -74,6 +91,7 @@ def test_meta_and_cors_headers(tmp_path: Path) -> None:
 
 def test_mode_switch_persists_and_broadcasts_over_ws(tmp_path: Path) -> None:
     with _make_client(tmp_path) as client:
+        _auth_as_admin(client)
         with client.websocket_connect("/ws/events") as ws:
             ack = ws.receive_json()
             assert ack["type"] == "connection_ack"
@@ -189,5 +207,6 @@ def test_ws_connect_replays_20_most_recent_events_chronologically(tmp_path: Path
 
 def test_invalid_mode_rejected(tmp_path: Path) -> None:
     with _make_client(tmp_path) as client:
+        _auth_as_admin(client)
         resp = client.post("/meta/mode", json={"mode": "live"})
         assert resp.status_code == 422

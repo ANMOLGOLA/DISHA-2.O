@@ -6,8 +6,18 @@ import {
   RouteMode,
   AppEvent,
   SimulateEventType,
+  Vehicle,
+  UserPublic,
+  AuthSessionResponse,
 } from '../api/types';
-import { apiClient, adaptEventItem, getEventsWsUrl } from '../api/client';
+import {
+  apiClient,
+  adaptEventItem,
+  getEventsWsUrl,
+  AUTH_SESSION_STORAGE_KEY,
+  setAuthToken,
+  SarathiApiError,
+} from '../api/client';
 import { AppLang } from '../i18n/translations';
 
 export type AppTheme = 'dark' | 'light';
@@ -15,6 +25,17 @@ export type AppTheme = 'dark' | 'light';
 interface AppState {
   theme: AppTheme;
   toggleTheme: () => void;
+
+  authUser: UserPublic | null;
+  authToken: string | null;
+  authHydrated: boolean;
+  authLoading: boolean;
+  authNotice: string | null;
+  setAuthSession: (session: AuthSessionResponse) => void;
+  setAuthNotice: (notice: string | null) => void;
+  hydrateSession: () => Promise<void>;
+  logout: () => Promise<void>;
+  handleUnauthorized: (message?: string) => void;
 
   lang: AppLang;
   setLang: (lang: AppLang) => void;
@@ -24,9 +45,9 @@ interface AppState {
   configureTrip: (origin: string, destination: string, mode: RouteMode) => Promise<void>;
 
   isVoiceAgentOpen: boolean;
-  voiceStatus: 'idle' | 'listening' | 'speaking';
+  voiceStatus: 'idle' | 'listening' | 'processing' | 'speaking';
   setVoiceAgentOpen: (open: boolean) => void;
-  setVoiceStatus: (status: 'idle' | 'listening' | 'speaking') => void;
+  setVoiceStatus: (status: 'idle' | 'listening' | 'processing' | 'speaking') => void;
 
   places: Place[];
   segments: Segment[];
@@ -37,13 +58,20 @@ interface AppState {
   destinationId: string;
   routeMode: RouteMode;
   routeResponse: RouteResponse | null;
+  routeError: string | null;
+  hasRequestedRoute: boolean;
   selectedRouteId: string;
   isLoadingRoute: boolean;
+
+  vehicles: Vehicle[];
+  selectedVehicleId: string;
+  setSelectedVehicleId: (id: string) => void;
 
   isSimulating: boolean;
   activeSimulationEvent: SimulateEventType | null;
 
   events: AppEvent[];
+  fleetSyncSeq: number;
   toasts: AppEvent[];
   connectionStatus: 'connected' | 'reconnecting' | 'live' | 'cached';
   isTileError: boolean;
@@ -62,7 +90,7 @@ interface AppState {
   setDestinationId: (id: string) => void;
   setRouteMode: (mode: RouteMode) => void;
   setSelectedRouteId: (id: string) => void;
-  calculateRoute: () => Promise<void>;
+  calculateRoute: (options?: { preserveSelection?: boolean }) => Promise<void>;
   triggerSimulation: (event: SimulateEventType) => Promise<void>;
   resetSimulation: () => Promise<void>;
   addToast: (event: AppEvent) => void;
@@ -98,11 +126,109 @@ function getInitialLang(): AppLang {
   return 'en';
 }
 
+function readStoredSession(): { access_token: string; user: UserPublic } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { access_token?: string; user?: UserPublic };
+    if (parsed?.access_token && parsed?.user?.id && parsed?.user?.role) {
+      setAuthToken(parsed.access_token);
+      return { access_token: parsed.access_token, user: parsed.user };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSession(session: { access_token: string; user: UserPublic } | null): void {
+  if (typeof window === 'undefined') return;
+  if (!session) {
+    window.localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+    setAuthToken(null);
+    return;
+  }
+  window.localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+  setAuthToken(session.access_token);
+}
+
+const INITIAL_SESSION = readStoredSession();
+
 let activeWs: WebSocket | null = null;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let latestRouteRequestSeq = 0;
 
 export const useAppStore = create<AppState>((set, get) => ({
   theme: getInitialTheme(),
+  authUser: INITIAL_SESSION?.user ?? null,
+  authToken: INITIAL_SESSION?.access_token ?? null,
+  authHydrated: !INITIAL_SESSION,
+  authLoading: false,
+  authNotice: null,
+  setAuthSession: (session) => {
+    writeStoredSession({ access_token: session.access_token, user: session.user });
+    set({
+      authUser: session.user,
+      authToken: session.access_token,
+      authHydrated: true,
+      authLoading: false,
+      authNotice: null,
+    });
+  },
+  setAuthNotice: (notice) => set({ authNotice: notice }),
+  hydrateSession: async () => {
+    const stored = readStoredSession();
+    if (!stored) {
+      writeStoredSession(null);
+      set({ authUser: null, authToken: null, authHydrated: true, authLoading: false });
+      return;
+    }
+    set({ authLoading: true });
+    try {
+      const me = await apiClient.getMe();
+      writeStoredSession({ access_token: stored.access_token, user: me });
+      set({ authUser: me, authToken: stored.access_token, authHydrated: true, authLoading: false });
+    } catch (err) {
+      if (err instanceof SarathiApiError && err.status === 401) {
+        writeStoredSession(null);
+        set({
+          authUser: null,
+          authToken: null,
+          authHydrated: true,
+          authLoading: false,
+          authNotice: err.message || 'Your session has expired. Please log in again.',
+        });
+        return;
+      }
+      set({ authHydrated: true, authLoading: false });
+    }
+  },
+  logout: async () => {
+    await apiClient.logout();
+    writeStoredSession(null);
+    set({
+      authUser: null,
+      authToken: null,
+      authHydrated: true,
+      authLoading: false,
+      isVoiceAgentOpen: false,
+      isChatOpen: false,
+      authNotice: 'You have been signed out.',
+    });
+  },
+  handleUnauthorized: (message) => {
+    writeStoredSession(null);
+    set({
+      authUser: null,
+      authToken: null,
+      authHydrated: true,
+      authLoading: false,
+      isVoiceAgentOpen: false,
+      isChatOpen: false,
+      authNotice: message || 'Your session expired or was signed out. Please log in again.',
+    });
+  },
   toggleTheme: () => {
     const next: AppTheme = get().theme === 'dark' ? 'light' : 'dark';
     if (typeof document !== 'undefined') {
@@ -153,17 +279,24 @@ export const useAppStore = create<AppState>((set, get) => ({
   selectedSegment: null,
   isWhyDrawerOpen: false,
 
-  originId: 'guwahati',
-  destinationId: 'silchar',
+  originId: '',
+  destinationId: '',
   routeMode: 'compare',
   routeResponse: null,
+  routeError: null,
+  hasRequestedRoute: false,
   selectedRouteId: '',
   isLoadingRoute: false,
+
+  vehicles: [],
+  selectedVehicleId: '',
+  setSelectedVehicleId: (id) => set({ selectedVehicleId: id }),
 
   isSimulating: false,
   activeSimulationEvent: null,
 
   events: [],
+  fleetSyncSeq: 0,
   toasts: [],
   connectionStatus: 'reconnecting',
   isTileError: false,
@@ -175,37 +308,60 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   fetchInitialData: async () => {
     try {
-      const [places, segments, events] = await Promise.all([
+      const authRole = get().authUser?.role;
+      const [places, segments, events, loadedVehicles] = await Promise.all([
         apiClient.getPlaces(),
         apiClient.getSegments(),
         apiClient.getEvents(),
+        authRole === 'admin'
+          ? apiClient.getVehicles().catch(() => [] as Vehicle[])
+          : authRole === 'driver'
+            ? apiClient
+                .getDriverVehicle()
+                .then((res): Vehicle[] =>
+                  res.assigned && res.vehicle
+                    ? [
+                        {
+                          id: res.vehicle.id,
+                          name: res.vehicle.callsign || res.vehicle.name || res.vehicle.id,
+                          cargo: res.vehicle.cargo || 'Assigned Freight',
+                          status: 'On Route',
+                          current_km: 0,
+                          total_km: 0,
+                          eta_min: Math.round(res.vehicle.eta_min ?? 0),
+                          delay_min: Math.round(res.vehicle.delay_min ?? 0),
+                          origin: 'Guwahati',
+                          destination: 'Silchar',
+                          at_risk: false,
+                          active_segment_id: '',
+                          assigned_route_id: res.vehicle.route_id ?? undefined,
+                          speed_kmh: Math.round(res.vehicle.speed_kmh ?? 0),
+                        },
+                      ]
+                    : []
+                )
+                .catch(() => [] as Vehicle[])
+            : Promise.resolve([] as Vehicle[]),
       ]);
 
-      const defaultOrigin = places.find((p) => p.id === 'guwahati')?.id || places[0]?.id || 'guwahati';
-      const defaultDest = places.find((p) => p.id === 'silchar')?.id || places[places.length - 1]?.id || 'silchar';
-
-      const route = await apiClient.getRoute({
-        origin: defaultOrigin,
-        destination: defaultDest,
-        mode: 'compare',
-      });
-
-      const interestingSegment =
-        segments.find((s) => s.risk === 'Blocked') ||
-        segments.find((s) => s.seg_id === 'seg-sum-mwr-001') ||
-        segments.find((s) => s.risk === 'High') ||
-        segments[0] ||
-        null;
+      const defaultSelectedVehicleId =
+        authRole === 'driver' && loadedVehicles.length === 1
+          ? loadedVehicles[0].id
+          : get().selectedVehicleId;
 
       set({
         places,
         segments,
         events,
-        originId: defaultOrigin,
-        destinationId: defaultDest,
-        routeResponse: route,
-        selectedRouteId: route.recommended_route_id || route.routes[0]?.id || '',
-        selectedSegment: interestingSegment,
+        vehicles: loadedVehicles,
+        selectedVehicleId: defaultSelectedVehicleId,
+        originId: '',
+        destinationId: '',
+        routeResponse: null,
+        routeError: null,
+        hasRequestedRoute: false,
+        selectedRouteId: '',
+        selectedSegment: null,
         activeSimulationEvent: segments.some((s) => s.risk === 'Blocked') ? 'landslide' : null,
       });
     } catch (err) {
@@ -253,7 +409,12 @@ export const useAppStore = create<AppState>((set, get) => ({
             ['disruption_triggered', 'disruption_cleared', 'reroute_advisory'].includes(frame.type)
           ) {
             apiClient.getSegments().then((segments) => set({ segments }));
-            get().calculateRoute();
+            set((state) => ({ fleetSyncSeq: state.fleetSyncSeq + 1 }));
+            if (get().hasRequestedRoute) {
+              void get().calculateRoute({ preserveSelection: true });
+            }
+          } else if (['fleet_update', 'fleet_rerouted', 'fleet_alert'].includes(frame.type)) {
+            set((state) => ({ fleetSyncSeq: state.fleetSyncSeq + 1 }));
           }
         } catch {
           // Ignore malformed non-JSON frame
@@ -298,39 +459,105 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   setOriginId: (id) => {
     set({ originId: id });
-    get().calculateRoute();
   },
 
   setDestinationId: (id) => {
     set({ destinationId: id });
-    get().calculateRoute();
   },
 
   setRouteMode: (mode) => {
     set({ routeMode: mode });
-    get().calculateRoute();
   },
 
   setSelectedRouteId: (id) => {
     set({ selectedRouteId: id });
   },
 
-  calculateRoute: async () => {
-    set({ isLoadingRoute: true });
-    try {
-      const { originId, destinationId, routeMode } = get();
-      const res = await apiClient.getRoute({
-        origin: originId,
-        destination: destinationId,
-        mode: routeMode,
-      });
+  calculateRoute: async (options) => {
+    const { originId, destinationId, routeMode, selectedRouteId: previousSelectedId } = get();
+    if (!originId || !destinationId) {
       set({
-        routeResponse: res,
         isLoadingRoute: false,
-        selectedRouteId: res.recommended_route_id || res.routes[0]?.id || '',
+        routeResponse: null,
+        selectedRouteId: '',
+        routeError: 'Please select both an origin and a destination.',
       });
-    } catch {
-      set({ isLoadingRoute: false });
+      return;
+    }
+
+    const preserveSelection = Boolean(options?.preserveSelection);
+    const seq = ++latestRouteRequestSeq;
+    set({
+      isLoadingRoute: true,
+      hasRequestedRoute: true,
+      routeResponse: null,
+      routeError: null,
+      selectedRouteId: preserveSelection ? previousSelectedId : '',
+    });
+    try {
+      const [freshSegments, res] = await Promise.all([
+        apiClient.getSegments().catch(() => get().segments),
+        apiClient.getRoute({
+          origin: originId,
+          destination: destinationId,
+          mode: routeMode,
+        }),
+      ]);
+      const segmentsById = Object.fromEntries(freshSegments.map((s) => [s.seg_id, s]));
+      const hydratedRoutes = res.routes.map((route) => {
+        if (!route.segment_ids || route.segment_ids.length === 0 || Object.keys(segmentsById).length === 0) {
+          return route;
+        }
+        let lowKm = 0;
+        let moderateKm = 0;
+        let highKm = 0;
+        let blockedKm = 0;
+        for (const sid of route.segment_ids) {
+          const seg = segmentsById[sid];
+          if (!seg) continue;
+          const d = seg.distance_km ?? 0;
+          const bRisk = seg.backend_risk || (seg.risk === 'Blocked' ? 'blocked' : seg.risk === 'High' ? 'high' : 'low');
+          if (bRisk === 'blocked') blockedKm += d;
+          else if (bRisk === 'high') highKm += d;
+          else if (bRisk === 'moderate') moderateKm += d;
+          else lowKm += d;
+        }
+        return {
+          ...route,
+          low_risk_km: Math.round(lowKm * 10) / 10,
+          moderate_risk_km: Math.round(moderateKm * 10) / 10,
+          high_risk_km: Math.round((highKm + moderateKm) * 10) / 10,
+          blocked_km: Math.round(blockedKm * 10) / 10,
+          blocked_avoided: route.risk_level !== 'blocked' && blockedKm === 0,
+        };
+      });
+      const hydratedRes: RouteResponse = { ...res, routes: hydratedRoutes };
+
+      if (seq !== latestRouteRequestSeq) return;
+
+      const keptSelection =
+        preserveSelection &&
+        previousSelectedId &&
+        hydratedRoutes.some((r) => r.id === previousSelectedId)
+          ? previousSelectedId
+          : '';
+
+      set({
+        segments: freshSegments,
+        routeResponse: hydratedRes,
+        routeError: null,
+        isLoadingRoute: false,
+        selectedRouteId: keptSelection,
+      });
+    } catch (err) {
+      if (seq !== latestRouteRequestSeq) return;
+      set({
+        routeResponse: null,
+        routeError:
+          err instanceof SarathiApiError ? err.message : 'Unable to evaluate route right now.',
+        isLoadingRoute: false,
+        selectedRouteId: '',
+      });
     }
   },
 
@@ -368,7 +595,9 @@ export const useAppStore = create<AppState>((set, get) => ({
         events,
       });
 
-      await get().calculateRoute();
+      if (get().hasRequestedRoute) {
+        await get().calculateRoute({ preserveSelection: true });
+      }
     } catch (err) {
       console.error('Simulation execution failed:', err);
       set({ isSimulating: false });

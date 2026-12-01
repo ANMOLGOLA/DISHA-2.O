@@ -6,6 +6,7 @@ from typing import Optional
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.auth import router as auth_router
 from app.api.corridor import router as corridor_router
 from app.api.events import router as events_router
 from app.api.extensions import router as extensions_router
@@ -13,12 +14,16 @@ from app.api.fleet import router as fleet_router
 from app.api.health import router as health_router
 from app.api.routing import router as routing_router
 from app.api.simulation import router as simulation_router
+from app.api.voice import router as voice_router
 from app.core.config import Settings, get_settings
 from app.db.database import init_db, seed_corridor_from_cache
 from app.events.bus import EventBus
+from app.services.auth_service import AuthService
 from app.services.corridor_service import CorridorService
 from app.services.fleet_service import FleetService
 from app.services.routing_service import RoutingService
+from app.services.sarathi_service import SarathiService
+from app.services.sarvam_service import SarvamVoiceClient
 from app.services.simulation_service import SimulationService
 from app.services.weather_service import WeatherService
 
@@ -50,6 +55,15 @@ def _wire_app_services(application: FastAPI, cfg: Settings) -> None:
         corridor_service=corridor_service,
         event_bus=event_bus,
     )
+    sarvam_client = SarvamVoiceClient(settings=cfg)
+    sarathi_service = SarathiService(
+        settings=cfg,
+        sarvam_client=sarvam_client,
+        corridor_service=corridor_service,
+        routing_service=routing_service,
+        fleet_service=fleet_service,
+    )
+    auth_service = AuthService(settings=cfg, fleet_service=fleet_service)
 
     application.state.settings = cfg
     application.state.event_bus = event_bus
@@ -58,6 +72,9 @@ def _wire_app_services(application: FastAPI, cfg: Settings) -> None:
     application.state.routing_service = routing_service
     application.state.fleet_service = fleet_service
     application.state.simulation_service = simulation_service
+    application.state.sarvam_client = sarvam_client
+    application.state.sarathi_service = sarathi_service
+    application.state.auth_service = auth_service
 
 
 def create_app(settings: Optional[Settings] = None) -> FastAPI:
@@ -70,6 +87,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         seed_corridor_from_cache(cfg.db_path)
         _wire_app_services(app_instance, cfg)
         app_instance.state.fleet_service.ensure_seeded()
+        app_instance.state.auth_service.ensure_seeded_admin()
         yield
 
     application = FastAPI(
@@ -93,12 +111,14 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
         allow_headers=cfg.cors_allow_headers,
     )
 
+    application.include_router(auth_router)
     application.include_router(health_router)
     application.include_router(corridor_router)
     application.include_router(routing_router)
     application.include_router(simulation_router)
     application.include_router(fleet_router)
     application.include_router(events_router)
+    application.include_router(voice_router)
     application.include_router(extensions_router)
 
     return application

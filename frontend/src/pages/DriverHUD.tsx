@@ -24,8 +24,8 @@ import { AppHeader } from '../components/layout/AppHeader';
 import { MobileBottomNav } from '../components/layout/MobileBottomNav';
 import { VoiceAgentHUD } from '../components/voice/VoiceAgentHUD';
 import { useAppStore } from '../store/useAppStore';
-import { apiClient } from '../api/client';
-import { Place, RouteMode, WeatherStop } from '../api/types';
+import { apiClient, SarathiApiError } from '../api/client';
+import { DriverVehicleResponse, Place, RouteMode, WeatherStop } from '../api/types';
 import { LANGUAGES, TRANSLATIONS, formatWeatherLocalized } from '../i18n/translations';
 import { speakText, stopSpeaking } from '../utils/speech';
 
@@ -47,13 +47,15 @@ const FALLBACK_PLACES: Place[] = [
 
 export default function DriverHUD() {
   const navigate = useNavigate();
-  const { theme, lang, setLang, setVoiceAgentOpen, configureTrip, addToast } = useAppStore();
+  const { theme, authUser, lang, setLang, setVoiceAgentOpen, configureTrip, addToast } = useAppStore();
   const isDark = theme === 'dark';
   const t = TRANSLATIONS[lang];
 
   const [speaking, setSpeaking] = useState(false);
   const [stops, setStops] = useState<WeatherStop[]>(FALLBACK_STOPS);
   const [places, setPlaces] = useState<Place[]>(FALLBACK_PLACES);
+  const [driverVehicle, setDriverVehicle] = useState<DriverVehicleResponse | null>(null);
+  const [vehicleError, setVehicleError] = useState<string | null>(null);
 
   // Manual Trip Planner state
   const [tripFrom, setTripFrom] = useState('guwahati');
@@ -73,11 +75,22 @@ export default function DriverHUD() {
         setTripTo(res.find((p) => p.id === 'silchar')?.id || res[res.length - 1].id);
       }
     });
+    apiClient
+      .getDriverVehicle()
+      .then((res) => {
+        setDriverVehicle(res);
+        setVehicleError(null);
+      })
+      .catch((err) => {
+        setVehicleError(err instanceof SarathiApiError ? err.message : 'Unable to load assigned vehicle.');
+      });
     return () => stopSpeaking();
   }, []);
 
   const hasBlock = stops.some((s) => s.status === 'blocked');
   const hasRain = stops.some((s) => s.status === 'high' || s.rain_mm >= 10);
+  const signalTitle = hasBlock ? t.signalBlocked : hasRain ? t.signalRain : t.signalClear;
+  const signalSub = hasBlock ? t.signalBlockedSub : hasRain ? t.signalRainSub : t.signalClearSub;
 
   const originName = places.find((p) => p.id === tripFrom)?.name || tripFrom;
   const destName = places.find((p) => p.id === tripTo)?.name || tripTo;
@@ -86,19 +99,19 @@ export default function DriverHUD() {
     (customText?: string) => {
       const msg =
         customText ||
-        `${t.signalTitle}. ${t.signalSub} ${t.safeSpeed}: 38 km/h. ${t.nextRest}: 11 km, ${t.nongpohStop}.`;
+        `${signalTitle}. ${signalSub} ${t.safeSpeed}: 38 km/h. ${t.nextRest}: 11 km, ${t.nongpohStop}.`;
       speakText(msg, lang, {
         onStart: () => setSpeaking(true),
         onEnd: () => setSpeaking(false),
       });
     },
-    [t, lang]
+    [signalTitle, signalSub, t.safeSpeed, t.nextRest, t.nongpohStop, lang]
   );
 
   const handleOpenDisclaimer = () => {
     setShowDisclaimer(true);
     // Speak immediate pre-trip voice suggestion for the chosen trip!
-    const briefing = `${t.disclaimerTitle}. ${originName} to ${destName}. ${t.signalTitle}. ${t.disclaimerCheck2}`;
+    const briefing = `${t.disclaimerTitle}. ${originName} to ${destName}. ${signalTitle}. ${t.disclaimerCheck2}`;
     speakGuidance(briefing);
   };
 
@@ -109,7 +122,7 @@ export default function DriverHUD() {
       id: `trip-${Date.now()}`,
       type: 'reroute',
       title: `${originName} → ${destName}`,
-      message: `${t.signalTitle} · ${t.safeSpeed}: 38 km/h`,
+      message: `${signalTitle} · ${t.safeSpeed}: 38 km/h`,
       timestamp: 'Just now',
       severity: hasBlock ? 'critical' : hasRain ? 'warning' : 'success',
     });
@@ -164,6 +177,49 @@ export default function DriverHUD() {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Assigned Vehicle & Ownership Status */}
+        <div
+          className={`rounded-[22px] border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+            isDark ? 'bg-night-900 border-white/15' : 'bg-white border-ink-900/12'
+          }`}
+        >
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono text-[11px] uppercase tracking-wider text-saffron-500 font-semibold">
+                {driverVehicle?.assigned && driverVehicle.vehicle
+                  ? `${driverVehicle.vehicle.callsign || driverVehicle.vehicle.id} · ${driverVehicle.vehicle.status || 'ON ROUTE'}`
+                  : 'ASSIGNED VEHICLE · PENDING'}
+              </span>
+              <span
+                className={`font-mono text-[10px] px-2 py-0.5 rounded-pill font-semibold ${
+                  driverVehicle?.assigned
+                    ? 'bg-risk-low/15 text-risk-low'
+                    : 'bg-risk-high/15 text-risk-high'
+                }`}
+              >
+                {driverVehicle?.assigned
+                  ? `Assigned to ${authUser?.full_name || 'Driver'}`
+                  : 'Pending Admin Assignment'}
+              </span>
+            </div>
+            <p className="font-display font-bold text-base truncate">
+              {driverVehicle?.assigned && driverVehicle.vehicle
+                ? `${driverVehicle.vehicle.route_id || 'Assigned Corridor Trip'} · ${Math.round(driverVehicle.vehicle.speed_kmh ?? 0)} km/h · ETA ${Math.round(driverVehicle.vehicle.eta_min ?? 0)} min`
+                : driverVehicle?.message || 'No vehicle is currently assigned to your driver account.'}
+            </p>
+            {vehicleError && <p className="text-xs text-risk-blocked">{vehicleError}</p>}
+          </div>
+          <Link
+            to="/driver/kyc"
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-card border text-xs font-semibold shrink-0 ${
+              isDark ? 'border-white/15 hover:bg-white/10 text-white' : 'border-ink-900/15 hover:bg-ink-900/5 text-ink-900'
+            }`}
+          >
+            <ShieldCheck className="w-4 h-4 text-chakra-500" />
+            <span>{t.navRegister}</span>
+          </Link>
         </div>
 
         {/* 1. MANUAL TRIP PLANNER → CONFIGURES LIVE CONSOLE */}

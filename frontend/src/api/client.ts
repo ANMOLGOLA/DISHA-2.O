@@ -4,6 +4,8 @@ import {
   SegmentReason,
   SegmentWeather,
   RiskLevel,
+  BackendRiskLevel,
+  BackendRoutePreference,
   RouteRequest,
   RouteResponse,
   RouteDetails,
@@ -21,6 +23,15 @@ import {
   DigiLockerVerifyResponse,
   DriverRegistrationPayload,
   DriverRecord,
+  SarathiVoiceQueryRequest,
+  SarathiVoiceQueryResponse,
+  UserPublic,
+  AuthSessionResponse,
+  DriverAccountRegisterPayload,
+  AdminAccountRegisterPayload,
+  LoginPayload,
+  DriverVehicleResponse,
+  AuthDriversListResponse,
 } from './types';
 import {
   MOCK_PLACES,
@@ -41,6 +52,100 @@ const IS_LOCALHOST =
 export const API_BASE = CONFIGURED_API || (IS_LOCALHOST ? 'http://localhost:8000' : '');
 export const HAS_LIVE_BACKEND = Boolean(API_BASE) && import.meta.env.VITE_USE_MOCK !== 'true';
 const USE_MOCK = !HAS_LIVE_BACKEND;
+
+export class SarathiApiError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'SarathiApiError';
+    this.status = status;
+  }
+}
+
+export const AUTH_SESSION_STORAGE_KEY = 'disha-auth-session-v1';
+
+let authTokenMemory: string | null = null;
+let unauthorizedHandler: ((message?: string) => void) | null = null;
+
+export function setAuthToken(token: string | null): void {
+  authTokenMemory = token;
+}
+
+export function getAuthToken(): string | null {
+  if (authTokenMemory) return authTokenMemory;
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { access_token?: string };
+    authTokenMemory = parsed.access_token || null;
+    return authTokenMemory;
+  } catch {
+    return null;
+  }
+}
+
+export function setUnauthorizedHandler(handler: ((message?: string) => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+async function parseHttpError(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { detail?: unknown; message?: unknown };
+    if (typeof body?.detail === 'string' && body.detail.trim()) {
+      return body.detail;
+    }
+    if (Array.isArray(body?.detail) && body.detail.length > 0) {
+      const first = body.detail[0] as { msg?: string };
+      if (first?.msg) return first.msg;
+    }
+    if (typeof body?.message === 'string' && body.message.trim()) {
+      return body.message;
+    }
+  } catch {
+    // Ignore non-JSON error bodies
+  }
+  return fallback;
+}
+
+function buildAuthHeaders(existing?: HeadersInit): Headers {
+  const headers = new Headers(existing);
+  const token = getAuthToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return headers;
+}
+
+async function authorizedFetch(
+  input: string,
+  init: RequestInit = {},
+  options: { triggerUnauthorizedHandler?: boolean } = {}
+): Promise<Response> {
+  const res = await fetch(input, {
+    ...init,
+    headers: buildAuthHeaders(init.headers),
+  });
+  if (res.status === 401) {
+    const detail = await parseHttpError(
+      res,
+      'Your session is invalid or has expired. Please log in again.'
+    );
+    if (options.triggerUnauthorizedHandler !== false) {
+      unauthorizedHandler?.(detail);
+    }
+    throw new SarathiApiError(401, detail);
+  }
+  if (res.status === 403) {
+    const detail = await parseHttpError(
+      res,
+      'Access denied: your account role does not have permission for this action.'
+    );
+    throw new SarathiApiError(403, detail);
+  }
+  return res;
+}
 
 export function getEventsWsUrl(): string | null {
   if (!HAS_LIVE_BACKEND || !API_BASE) return null;
@@ -236,16 +341,25 @@ interface RawRouteOption {
   delay_min: number;
   aggregate_risk_score: number;
   risk_level: string;
+  segment_ids?: string[];
   geometry: { lat: number; lng: number }[];
+  geometry_source?: string;
   advisories: string[];
 }
 
 interface RawRouteResponse {
+  origin?: string;
+  destination?: string;
+  preference?: string;
+  data_source?: string;
+  geometry_source?: string;
+  is_live?: boolean;
   route_status: string;
   alternate_available: boolean;
   message?: string | null;
   recommended_route_id?: string | null;
   routes: RawRouteOption[];
+  generated_at?: string;
 }
 
 interface RawFleetVehicle {
@@ -253,6 +367,8 @@ interface RawFleetVehicle {
   vehicle_id: string;
   callsign: string;
   vehicle_type: string;
+  position?: { lat: number; lng: number };
+  heading_deg?: number;
   speed_kmh: number;
   current_segment_id?: string | null;
   origin: string;
@@ -263,6 +379,9 @@ interface RawFleetVehicle {
   reroute_status: string;
   eta_min: number;
   delay_min: number;
+  data_source?: 'simulated' | 'cached' | 'live';
+  is_live?: boolean;
+  updated_at?: string;
 }
 
 interface RawEventItem {
@@ -276,34 +395,38 @@ interface RawEventItem {
   metadata?: Record<string, unknown>;
 }
 
+function mapBackendRiskLevel(raw: string): BackendRiskLevel {
+  const r = raw.toLowerCase();
+  if (r === 'blocked' || r === 'high' || r === 'moderate' || r === 'low') {
+    return r;
+  }
+  return 'low';
+}
+
 function adaptSegmentFeature(feat: RawSegmentFeature): Segment {
   const p = feat.properties;
   const risk = mapRiskLevel(p.risk);
+  const backendRisk = mapBackendRiskLevel(p.risk);
   const baseWeight = Math.max(20, Math.min(98, Math.round(p.probability * 100)));
 
+  const rawReasons = Array.isArray(p.reasons) ? p.reasons : [];
   const reasons: SegmentReason[] =
-    p.reasons && p.reasons.length > 0
-      ? p.reasons.slice(0, 4).map((text, idx) => ({
+    rawReasons.length > 0
+      ? rawReasons.slice(0, 4).map((text, idx) => ({
           factor:
             idx === 0
               ? risk === 'Blocked'
                 ? 'Active Disruption Override'
                 : 'Primary Corridor Factor'
-              : `Telemetry Signal #${idx + 1}`,
+              : `Corridor Factor #${idx + 1}`,
           weight: Math.max(15, baseWeight - idx * 14),
           description: text,
         }))
-      : [
-          {
-            factor: 'Corridor Baseline',
-            weight: baseWeight,
-            description: `${p.road_name || p.name} nominal terrain telemetry.`,
-          },
-        ];
+      : [];
 
   if (p.weather && p.weather.rain_mm > 0) {
     reasons.push({
-      factor: 'Precipitation Sensor',
+      factor: 'Weather Observation',
       weight: Math.min(95, Math.max(20, Math.round(p.weather.rain_mm * 2.5))),
       description: `${p.weather.condition} · ${p.weather.rain_mm} mm/h · ${p.weather.temperature_c}°C`,
     });
@@ -316,9 +439,11 @@ function adaptSegmentFeature(feat: RawSegmentFeature): Segment {
     seg_id: p.id,
     name: p.road_name ? `${p.name} (${p.road_name})` : p.name,
     risk,
+    backend_risk: backendRisk,
     probability: p.probability,
     confidence: p.confidence,
     reasons,
+    rawReasons,
     override: Boolean(p.override),
     updated_at: formatIsoRelative(p.updated_at),
     coordinates,
@@ -391,76 +516,190 @@ export const apiClient = {
     return list.find((s) => s.seg_id === id) || null;
   },
 
-  async getRoute(req: RouteRequest): Promise<RouteResponse> {
+  async getRoute(req: RouteRequest, segmentsById?: Record<string, Segment>): Promise<RouteResponse> {
     if (USE_MOCK) {
       return MOCK_ROUTES['gau-sil'];
     }
-    try {
-      const preference = req.mode === 'compare' ? 'balanced' : req.mode;
-      const res = await fetch(`${API_BASE}/route`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin: normalizePlaceId(req.origin),
-          destination: normalizePlaceId(req.destination),
-          preference,
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as RawRouteResponse;
 
-      const adaptedRoutes: RouteDetails[] = (data.routes || []).map((r, idx) => {
-        const riskPct = Math.round(r.aggregate_risk_score * 100);
-        const isSafest = r.recommended || idx === 0;
-        const blockedKm = r.risk_level === 'blocked' ? Math.round(r.total_distance_km * 0.12) : 0;
-        const highKm =
-          r.risk_level === 'high' || r.risk_level === 'moderate'
-            ? Math.round(r.total_distance_km * 0.28)
-            : Math.round(r.total_distance_km * 0.1);
-        const lowKm = Math.max(0, Math.round((r.total_distance_km - blockedKm - highKm) * 10) / 10);
+    const requestPreference = async (preference: BackendRoutePreference): Promise<RawRouteResponse> => {
+      let res: Response;
+      try {
+        res = await fetch(`${API_BASE}/route`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            origin: normalizePlaceId(req.origin),
+            destination: normalizePlaceId(req.destination),
+            preference,
+          }),
+        });
+      } catch {
+        throw new SarathiApiError(0, 'Unable to reach the DISHA routing service. Ensure the backend is running.');
+      }
+      if (!res.ok) {
+        throw new SarathiApiError(
+          res.status,
+          await parseHttpError(res, `Route calculation failed (HTTP ${res.status}).`)
+        );
+      }
+      return (await res.json()) as RawRouteResponse;
+    };
 
-        return {
-          id: r.id,
-          name: r.name,
-          mode: isSafest ? 'safest' : 'fastest',
-          path: (r.geometry || []).map((pt) => [pt.lat, pt.lng] as [number, number]),
-          distance_km: Math.round(r.total_distance_km * 10) / 10,
-          eta_min: Math.round(r.current_eta_min),
-          risk_exposure: riskPct,
-          low_risk_km: lowKm,
-          high_risk_km: highKm,
-          blocked_km: blockedKm,
-          blocked_avoided: r.risk_level !== 'blocked',
-          summary: r.advisories?.[0] || `${r.route_type} · ${r.status}`,
-          recommended: r.recommended,
-          delay_min: Math.round(r.delay_min),
-        };
-      });
+    const adaptOption = (
+      r: RawRouteOption,
+      preference: BackendRoutePreference,
+      recommendedFor: BackendRoutePreference[] = []
+    ): RouteDetails => {
+      const segIds = Array.isArray(r.segment_ids) ? r.segment_ids : [];
+      let lowKm = 0;
+      let moderateKm = 0;
+      let highKm = 0;
+      let blockedKm = 0;
 
-      let delta: RouteResponse['delta'];
-      if (adaptedRoutes.length >= 2) {
-        const rec = adaptedRoutes[0];
-        const alt = adaptedRoutes[1];
-        const extraMin = Math.max(0, rec.eta_min - alt.eta_min);
-        const reduction =
-          alt.risk_exposure > rec.risk_exposure
-            ? Math.round(((alt.risk_exposure - rec.risk_exposure) / Math.max(1, alt.risk_exposure)) * 100)
-            : 0;
-        delta = { extra_min: extraMin, exposure_reduction_pct: reduction };
+      if (segmentsById && segIds.length > 0) {
+        for (const sid of segIds) {
+          const seg = segmentsById[sid];
+          if (!seg) continue;
+          const d = seg.distance_km ?? 0;
+          const bRisk = seg.backend_risk || (seg.risk === 'Blocked' ? 'blocked' : seg.risk === 'High' ? 'high' : 'low');
+          if (bRisk === 'blocked') blockedKm += d;
+          else if (bRisk === 'high') highKm += d;
+          else if (bRisk === 'moderate') moderateKm += d;
+          else lowKm += d;
+        }
       }
 
+      const riskLevel = mapBackendRiskLevel(r.risk_level);
+      const riskPct = Math.round(r.aggregate_risk_score * 100);
+      const advisories = Array.isArray(r.advisories) ? r.advisories : [];
+
       return {
-        mode: req.mode,
-        routes: adaptedRoutes,
-        delta,
-        route_status: data.route_status,
-        alternate_available: data.alternate_available,
-        message: data.message,
-        recommended_route_id: data.recommended_route_id,
+        id: r.id,
+        name: r.name,
+        mode: preference,
+        route_type: r.route_type,
+        status: r.status,
+        path: (r.geometry || []).map((pt) => [pt.lat, pt.lng] as [number, number]),
+        distance_km: Math.round(r.total_distance_km * 10) / 10,
+        eta_min: Math.round(r.current_eta_min),
+        risk_exposure: riskPct,
+        aggregate_risk_score: r.aggregate_risk_score,
+        risk_level: riskLevel,
+        segment_ids: segIds,
+        advisories,
+        geometry_source: r.geometry_source,
+        low_risk_km: Math.round(lowKm * 10) / 10,
+        moderate_risk_km: Math.round(moderateKm * 10) / 10,
+        high_risk_km: Math.round((highKm + moderateKm) * 10) / 10,
+        blocked_km: Math.round(blockedKm * 10) / 10,
+        blocked_avoided: riskLevel !== 'blocked' && blockedKm === 0,
+        summary: advisories[0] || `Risk: ${riskLevel} (${r.aggregate_risk_score.toFixed(2)}) · Status: ${r.status}`,
+        recommended: r.recommended,
+        recommended_for: recommendedFor,
+        delay_min: Math.round(r.delay_min),
       };
-    } catch {
-      return MOCK_ROUTES['gau-sil'];
+    };
+
+    const computeDelta = (routes: RouteDetails[]): RouteResponse['delta'] => {
+      if (routes.length < 2) return undefined;
+      const primary = routes.find((r) => r.recommended) || routes[0];
+      const comparison = routes.find((r) => r.id !== primary.id);
+      if (!comparison) return undefined;
+      const extraMin = Math.max(0, primary.eta_min - comparison.eta_min);
+      const reduction =
+        comparison.aggregate_risk_score > primary.aggregate_risk_score
+          ? Math.round(
+              ((comparison.aggregate_risk_score - primary.aggregate_risk_score) /
+                Math.max(0.001, comparison.aggregate_risk_score)) *
+                100
+            )
+          : 0;
+      return { extra_min: extraMin, exposure_reduction_pct: reduction };
+    };
+
+    const getPathSignature = (r: RawRouteOption): string => {
+      if (Array.isArray(r.segment_ids) && r.segment_ids.length > 0) {
+        return r.segment_ids.join('|');
+      }
+      return (r.geometry || []).map((pt) => `${pt.lat.toFixed(5)},${pt.lng.toFixed(5)}`).join(';');
+    };
+
+    if (req.mode === 'compare') {
+      const [balancedRes, safestRes, fastestRes] = await Promise.all([
+        requestPreference('balanced'),
+        requestPreference('safest'),
+        requestPreference('fastest'),
+      ]);
+
+      const merged = new Map<string, { raw: RawRouteOption; prefs: BackendRoutePreference[] }>();
+      const collect = (res: RawRouteResponse, pref: BackendRoutePreference) => {
+        for (const r of res.routes || []) {
+          const sig = getPathSignature(r);
+          const existing = merged.get(sig);
+          if (!existing) {
+            merged.set(sig, { raw: r, prefs: r.recommended ? [pref] : [] });
+          } else if (r.recommended && !existing.prefs.includes(pref)) {
+            existing.prefs.push(pref);
+          }
+        }
+      };
+      collect(balancedRes, 'balanced');
+      collect(safestRes, 'safest');
+      collect(fastestRes, 'fastest');
+
+      const adaptedRoutes = Array.from(merged.values()).map(({ raw, prefs }) =>
+        adaptOption(
+          raw,
+          raw.recommended ? 'balanced' : prefs[0] || 'fastest',
+          prefs
+        )
+      );
+
+      return {
+        mode: 'compare',
+        origin: balancedRes.origin,
+        destination: balancedRes.destination,
+        routes: adaptedRoutes,
+        delta: computeDelta(adaptedRoutes),
+        route_status: balancedRes.route_status,
+        alternate_available: adaptedRoutes.length > 1,
+        message: balancedRes.message,
+        recommended_route_id: balancedRes.recommended_route_id,
+        data_source: balancedRes.data_source,
+        geometry_source: balancedRes.geometry_source,
+        is_live: balancedRes.is_live,
+        generated_at: balancedRes.generated_at,
+      };
     }
+
+    const pref: BackendRoutePreference = req.mode;
+    const data = await requestPreference(pref);
+    const seenSigs = new Set<string>();
+    const uniqueRawRoutes = (data.routes || []).filter((r) => {
+      const sig = getPathSignature(r);
+      if (seenSigs.has(sig)) return false;
+      seenSigs.add(sig);
+      return true;
+    });
+    const adaptedRoutes = uniqueRawRoutes.map((r) =>
+      adaptOption(r, r.recommended ? pref : 'balanced', r.recommended ? [pref] : [])
+    );
+
+    return {
+      mode: req.mode,
+      origin: data.origin,
+      destination: data.destination,
+      routes: adaptedRoutes,
+      delta: computeDelta(adaptedRoutes),
+      route_status: data.route_status,
+      alternate_available: adaptedRoutes.length > 1 && data.alternate_available,
+      message: data.message,
+      recommended_route_id: data.recommended_route_id,
+      data_source: data.data_source,
+      geometry_source: data.geometry_source,
+      is_live: data.is_live,
+      generated_at: data.generated_at,
+    };
   },
 
   async simulate(req: SimulateRequest): Promise<SimulateResponse> {
@@ -480,8 +719,8 @@ export const apiClient = {
 
     try {
       if (req.event === 'clear') {
-        const res = await fetch(`${API_BASE}/simulate/reset`, { method: 'POST' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const res = await authorizedFetch(`${API_BASE}/simulate/reset`, { method: 'POST' });
+        if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
         const data = await res.json();
         return {
           status: 'success',
@@ -519,12 +758,12 @@ export const apiClient = {
                 title: 'Landslide Blockage on Shillong Bypass',
               };
 
-      const res = await fetch(`${API_BASE}/simulate`, {
+      const res = await authorizedFetch(`${API_BASE}/simulate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       const data = await res.json();
       return {
         status: 'success',
@@ -535,7 +774,8 @@ export const apiClient = {
         reroute_recommended: data.reroute_recommended,
         route_status: data.route_status,
       };
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       const mockType = req.event === 'no_detour' ? 'landslide' : req.event;
       const { updatedSegments, newEvent } = simulateEvent(mockType, activeSegments);
       activeSegments = updatedSegments;
@@ -554,14 +794,24 @@ export const apiClient = {
     return this.simulate({ event: 'clear' });
   },
 
-  async getVehicles(): Promise<Vehicle[]> {
-    if (USE_MOCK) return MOCK_VEHICLES;
+  async getFleetSnapshot(): Promise<{
+    vehicles: Vehicle[];
+    data_source: 'simulated' | 'cached' | 'live';
+    is_live: boolean;
+  }> {
+    if (USE_MOCK) {
+      return { vehicles: MOCK_VEHICLES, data_source: 'simulated', is_live: false };
+    }
     try {
-      const res = await fetch(`${API_BASE}/fleet`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await authorizedFetch(`${API_BASE}/fleet`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       const data = await res.json();
       const raw: RawFleetVehicle[] = Array.isArray(data) ? data : data.vehicles || [];
-      return raw.map((v) => {
+      const envelopeSource: 'simulated' | 'cached' | 'live' =
+        data?.data_source === 'live' || data?.data_source === 'cached' ? data.data_source : 'simulated';
+      const envelopeIsLive = typeof data?.is_live === 'boolean' ? data.is_live : false;
+
+      const vehicles = raw.map((v): Vehicle => {
         const remaining = v.remaining_segment_ids?.length ?? 0;
         const totalSegs = Math.max(remaining + 25, 120);
         const doneSegs = Math.max(0, totalSegs - remaining);
@@ -577,6 +827,7 @@ export const apiClient = {
         return {
           id: v.vehicle_id || v.id,
           name: `${v.callsign} (${v.vehicle_type.replace('_', ' ')})`,
+          callsign: v.callsign,
           cargo: v.vehicle_type === 'fuel_tanker' ? 'Medical / Cryogenic Tanker' : 'Essential Corridor Freight',
           status: mappedStatus,
           current_km: Math.round(doneSegs * 1.9),
@@ -589,23 +840,37 @@ export const apiClient = {
           active_segment_id: v.current_segment_id || 'seg-sum-mwr-001',
           assigned_route_id: v.assigned_route_id,
           speed_kmh: Math.round(v.speed_kmh),
+          lat: v.position?.lat,
+          lng: v.position?.lng,
+          heading_deg: typeof v.heading_deg === 'number' ? v.heading_deg : undefined,
+          data_source: v.data_source || envelopeSource,
+          is_live: typeof v.is_live === 'boolean' ? v.is_live : envelopeIsLive,
+          updated_at: v.updated_at,
         };
       });
-    } catch {
-      return MOCK_VEHICLES;
+      return { vehicles, data_source: envelopeSource, is_live: envelopeIsLive };
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
+      return { vehicles: MOCK_VEHICLES, data_source: 'simulated', is_live: false };
     }
+  },
+
+  async getVehicles(): Promise<Vehicle[]> {
+    const snap = await this.getFleetSnapshot();
+    return snap.vehicles;
   },
 
   async stepFleet(steps = 5, vehicleId?: string): Promise<boolean> {
     if (USE_MOCK) return false;
     try {
-      const res = await fetch(`${API_BASE}/fleet/step`, {
+      const res = await authorizedFetch(`${API_BASE}/fleet/step`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ steps, ...(vehicleId ? { vehicle_id: vehicleId } : {}) }),
       });
       return res.ok;
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return false;
     }
   },
@@ -613,10 +878,11 @@ export const apiClient = {
   async getAdminFleet(): Promise<AdminTruck[] | null> {
     if (USE_MOCK) return null;
     try {
-      const res = await fetch(`${API_BASE}/admin/fleet`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await authorizedFetch(`${API_BASE}/admin/fleet`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return (await res.json()) as AdminTruck[];
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return null;
     }
   },
@@ -635,10 +901,11 @@ export const apiClient = {
   async getKPIs(): Promise<KPIs> {
     if (USE_MOCK) return MOCK_KPIS;
     try {
-      const res = await fetch(`${API_BASE}/kpis`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await authorizedFetch(`${API_BASE}/kpis`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return await res.json();
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return MOCK_KPIS;
     }
   },
@@ -681,14 +948,15 @@ export const apiClient = {
       };
     }
     try {
-      const res = await fetch(`${API_BASE}/agent/ask`, {
+      const res = await authorizedFetch(`${API_BASE}/agent/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(req),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return await res.json();
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return {
         answer: 'Offline fallback: Check NH-6 Shillong Bypass status and prefer the verified Shillong City alternate when blocked.',
         tool_calls: ['offline_cache_lookup()'],
@@ -708,14 +976,15 @@ export const apiClient = {
   }): Promise<{ id: string; status: string }> {
     if (USE_MOCK) return { id: `rep-${Date.now().toString().slice(-5)}`, status: 'Auto-applied' };
     try {
-      const res = await fetch(`${API_BASE}/reports`, {
+      const res = await authorizedFetch(`${API_BASE}/reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return await res.json();
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return { id: 'rep-local', status: 'Auto-applied' };
     }
   },
@@ -742,16 +1011,57 @@ export const apiClient = {
   } | null> {
     if (USE_MOCK) return null;
     try {
-      const res = await fetch(`${API_BASE}/voice/ask`, {
+      const res = await authorizedFetch(`${API_BASE}/voice/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return await res.json();
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return null;
     }
+  },
+
+  async querySarathiVoice(
+    payload: SarathiVoiceQueryRequest,
+    signal?: AbortSignal
+  ): Promise<SarathiVoiceQueryResponse> {
+    if (!HAS_LIVE_BACKEND || !API_BASE) {
+      throw new SarathiApiError(
+        0,
+        'Backend voice endpoint is unavailable because VITE_USE_MOCK is enabled or API URL is missing.'
+      );
+    }
+
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/voice/query`, {
+        method: 'POST',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+        signal,
+      });
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw err;
+      }
+      throw new SarathiApiError(
+        0,
+        'Could not reach the DISHA backend server. Check that the backend is running.'
+      );
+    }
+
+    if (!res.ok) {
+      const detail = await parseHttpError(res, `Voice request failed (HTTP ${res.status}).`);
+      if (res.status === 401) {
+        unauthorizedHandler?.(detail);
+      }
+      throw new SarathiApiError(res.status, detail);
+    }
+
+    return (await res.json()) as SarathiVoiceQueryResponse;
   },
 
   async verifyDigiLocker(payload: {
@@ -772,14 +1082,15 @@ export const apiClient = {
     };
     if (USE_MOCK) return offlineVerified;
     try {
-      const res = await fetch(`${API_BASE}/drivers/digilocker/verify`, {
+      const res = await authorizedFetch(`${API_BASE}/drivers/digilocker/verify`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return (await res.json()) as DigiLockerVerifyResponse;
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return offlineVerified;
     }
   },
@@ -807,14 +1118,15 @@ export const apiClient = {
     }
 
     try {
-      const res = await fetch(`${API_BASE}/drivers/register`, {
+      const res = await authorizedFetch(`${API_BASE}/drivers/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return (await res.json()) as DriverRecord;
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       saveLocalDrivers([localRecord, ...readLocalDrivers()]);
       return localRecord;
     }
@@ -823,10 +1135,11 @@ export const apiClient = {
   async listDrivers(): Promise<DriverRecord[]> {
     if (USE_MOCK) return readLocalDrivers();
     try {
-      const res = await fetch(`${API_BASE}/drivers`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await authorizedFetch(`${API_BASE}/drivers`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return (await res.json()) as DriverRecord[];
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       return readLocalDrivers();
     }
   },
@@ -841,17 +1154,114 @@ export const apiClient = {
       return next.find((d) => d.id === driverId) || null;
     }
     try {
-      const res = await fetch(`${API_BASE}/drivers/${driverId}/status`, {
+      const res = await authorizedFetch(`${API_BASE}/drivers/${driverId}/status`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ admin_approval }),
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw new SarathiApiError(res.status, await parseHttpError(res, `HTTP ${res.status}`));
       return (await res.json()) as DriverRecord;
-    } catch {
+    } catch (err) {
+      if (err instanceof SarathiApiError) throw err;
       const next = readLocalDrivers().map((d) => (d.id === driverId ? { ...d, admin_approval } : d));
       saveLocalDrivers(next);
       return next.find((d) => d.id === driverId) || null;
     }
+  },
+
+  async registerDriverAccount(payload: DriverAccountRegisterPayload): Promise<AuthSessionResponse> {
+    const res = await fetch(`${API_BASE}/auth/register/driver`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Registration failed (HTTP ${res.status}).`));
+    }
+    return (await res.json()) as AuthSessionResponse;
+  },
+
+  async registerAdminAccount(payload: AdminAccountRegisterPayload): Promise<AuthSessionResponse> {
+    const res = await fetch(`${API_BASE}/auth/register/admin`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Admin registration failed (HTTP ${res.status}).`));
+    }
+    return (await res.json()) as AuthSessionResponse;
+  },
+
+  async login(payload: LoginPayload): Promise<AuthSessionResponse> {
+    const endpoint =
+      payload.expected_role === 'driver'
+        ? '/auth/login/driver'
+        : payload.expected_role === 'admin'
+          ? '/auth/login/admin'
+          : '/auth/login';
+    const body =
+      payload.expected_role === 'driver' || payload.expected_role === 'admin'
+        ? { email: payload.email, password: payload.password }
+        : payload;
+    const res = await fetch(`${API_BASE}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Login failed (HTTP ${res.status}).`));
+    }
+    return (await res.json()) as AuthSessionResponse;
+  },
+
+  async getMe(): Promise<UserPublic> {
+    const res = await authorizedFetch(`${API_BASE}/auth/me`);
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Session check failed (HTTP ${res.status}).`));
+    }
+    return (await res.json()) as UserPublic;
+  },
+
+  async logout(): Promise<void> {
+    if (!getAuthToken()) return;
+    try {
+      await authorizedFetch(
+        `${API_BASE}/auth/logout`,
+        { method: 'POST' },
+        { triggerUnauthorizedHandler: false }
+      );
+    } catch {
+      // Clear local session regardless of network errors
+    }
+  },
+
+  async getDriverVehicle(): Promise<DriverVehicleResponse> {
+    const res = await authorizedFetch(`${API_BASE}/driver/vehicle`);
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Driver vehicle lookup failed (HTTP ${res.status}).`));
+    }
+    return (await res.json()) as DriverVehicleResponse;
+  },
+
+  async listAuthDrivers(): Promise<UserPublic[]> {
+    const res = await authorizedFetch(`${API_BASE}/auth/drivers`);
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Driver accounts lookup failed (HTTP ${res.status}).`));
+    }
+    const data = (await res.json()) as AuthDriversListResponse;
+    return data.drivers || [];
+  },
+
+  async assignDriverVehicle(userId: string, vehicleId: string | null): Promise<UserPublic> {
+    const res = await authorizedFetch(`${API_BASE}/auth/users/${encodeURIComponent(userId)}/vehicle`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vehicle_id: vehicleId }),
+    });
+    if (!res.ok) {
+      throw new SarathiApiError(res.status, await parseHttpError(res, `Vehicle assignment failed (HTTP ${res.status}).`));
+    }
+    return (await res.json()) as UserPublic;
   },
 };

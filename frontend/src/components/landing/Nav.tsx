@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Menu, X, ArrowRight, Download, CheckCircle2 } from 'lucide-react';
+import { Menu, X, ArrowRight, Download, CheckCircle2, Lock } from 'lucide-react';
 import { TricolourHairline } from '../brand/TricolourHairline';
 import { Logo } from '../brand/Logo';
 import { Button } from '../ui/Button';
@@ -11,12 +11,46 @@ import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { useAppStore } from '../../store/useAppStore';
 import { TRANSLATIONS } from '../../i18n/translations';
 
+interface HeaderNavItem {
+  to: string;
+  label: string;
+  locked?: boolean;
+  lockReason?: string;
+}
+
 export const Nav: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { theme, lang } = useAppStore();
+  const { theme, lang, authUser, logout } = useAppStore();
   const t = TRANSLATIONS[lang];
   const isLight = theme === 'light';
   const { isInstalled, installApp, showGuideModal, closeGuideModal } = usePWAInstall();
+
+  const portalLinks: HeaderNavItem[] =
+    authUser?.role === 'admin'
+      ? [
+          {
+            to: '/driver',
+            label: t.navDriver,
+            locked: true,
+            lockReason: 'Locked while in Admin Mode',
+          },
+          { to: '/admin', label: t.navAdmin },
+          { to: '/fleet', label: t.navFleet },
+          { to: '/console', label: t.navMap },
+        ]
+      : authUser?.role === 'driver'
+        ? [
+            { to: '/driver', label: t.navDriver },
+            { to: '/driver/kyc', label: t.navRegister },
+            { to: '/login?role=admin', label: t.navAdmin },
+            { to: '/console', label: t.navMap },
+          ]
+        : [
+            { to: '/login?role=driver', label: t.navDriver },
+            { to: '/login?role=admin', label: t.navAdmin },
+            { to: '/register', label: 'Register' },
+            { to: '/about-model', label: 'Risk Model' },
+          ];
 
   return (
     <>
@@ -28,10 +62,23 @@ export const Nav: React.FC = () => {
           </Link>
 
           <div className="hidden lg:flex items-center gap-6 text-sm font-medium text-mist-300">
-            <Link to="/driver" className="hover:text-saffron-500 transition-colors">{t.navDriver}</Link>
-            <Link to="/register" className="hover:text-saffron-500 transition-colors">{t.navRegister}</Link>
-            <Link to="/admin" className="hover:text-saffron-500 transition-colors">{t.navAdmin}</Link>
-            <Link to="/fleet" className="hover:text-saffron-500 transition-colors">{t.navFleet}</Link>
+            {portalLinks.map((item) =>
+              item.locked ? (
+                <span
+                  key={item.to}
+                  aria-disabled="true"
+                  title={item.lockReason}
+                  className="inline-flex items-center gap-1.5 text-mist-300/45 cursor-not-allowed select-none"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{item.label}</span>
+                </span>
+              ) : (
+                <Link key={item.to} to={item.to} className="hover:text-saffron-500 transition-colors">
+                  {item.label}
+                </Link>
+              )
+            )}
           </div>
 
           <div className="hidden sm:flex items-center gap-2">
@@ -60,9 +107,19 @@ export const Nav: React.FC = () => {
               )}
             </button>
 
-            <Link to="/console">
+            {authUser && (
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className="px-3 py-2 rounded-pill border border-white/15 text-xs font-semibold text-mist-300 hover:text-white transition-colors"
+              >
+                Logout ({authUser.role})
+              </button>
+            )}
+
+            <Link to={authUser ? (authUser.role === 'admin' ? '/admin' : '/driver') : '/login'}>
               <Button size="sm" variant="primary" icon={<ArrowRight className="w-4 h-4 ml-1" />}>
-                {t.openConsole}
+                {authUser ? 'Open Portal' : 'Sign In'}
               </Button>
             </Link>
           </div>
@@ -91,22 +148,40 @@ export const Nav: React.FC = () => {
 
         {mobileMenuOpen && (
           <div className="sm:hidden px-4 pb-4 pt-2 border-t border-white/10 space-y-2 bg-night-900">
-            {[
-              { to: '/console', label: t.openConsole },
-              { to: '/driver', label: t.navDriver },
-              { to: '/register', label: t.navRegister },
-              { to: '/admin', label: t.navAdmin },
-              { to: '/report', label: t.navReport },
-            ].map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                onClick={() => setMobileMenuOpen(false)}
-                className="block px-4 py-3 rounded-card bg-night-950/60 border border-white/10 text-sm font-medium"
+            {portalLinks.map((item) =>
+              item.locked ? (
+                <div
+                  key={item.to}
+                  aria-disabled="true"
+                  title={item.lockReason}
+                  className="flex items-center justify-between px-4 py-3 rounded-card bg-night-950/40 border border-white/5 text-sm font-medium text-mist-300/45 cursor-not-allowed select-none"
+                >
+                  <span>{item.label}</span>
+                  <Lock className="w-4 h-4" />
+                </div>
+              ) : (
+                <Link
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="block px-4 py-3 rounded-card bg-night-950/60 border border-white/10 text-sm font-medium"
+                >
+                  {item.label}
+                </Link>
+              )
+            )}
+            {authUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void logout();
+                }}
+                className="w-full text-left px-4 py-3 rounded-card bg-night-950/60 border border-white/10 text-sm font-medium text-risk-blocked"
               >
-                {item.label}
-              </Link>
-            ))}
+                Logout ({authUser.role})
+              </button>
+            )}
           </div>
         )}
       </div>

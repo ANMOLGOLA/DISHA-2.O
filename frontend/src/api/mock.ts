@@ -149,6 +149,10 @@ export const MOCK_ROUTES: Record<string, RouteResponse> = {
         distance_km: 210,
         eta_min: 255, // 4h 15m
         risk_exposure: 78,
+        aggregate_risk_score: 0.78,
+        risk_level: 'blocked',
+        segment_ids: [],
+        advisories: ['Direct highway passes through active mudflow at Jowai Ridge.'],
         low_risk_km: 110,
         high_risk_km: 62,
         blocked_km: 38,
@@ -159,6 +163,7 @@ export const MOCK_ROUTES: Record<string, RouteResponse> = {
         id: 'route-safest',
         name: 'DISHA Northern Valley Bypass',
         mode: 'safest',
+        recommended: true,
         path: [
           [26.1445, 91.7362],
           [25.9032, 91.8812],
@@ -171,6 +176,10 @@ export const MOCK_ROUTES: Record<string, RouteResponse> = {
         distance_km: 228,
         eta_min: 269, // 4h 29m
         risk_exposure: 16,
+        aggregate_risk_score: 0.16,
+        risk_level: 'low',
+        segment_ids: [],
+        advisories: ['Completely avoids Jowai cut via reinforced Umroi northern ridge.'],
         low_risk_km: 206,
         high_risk_km: 22,
         blocked_km: 0,
@@ -361,6 +370,15 @@ export function simulateEvent(
       timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
       severity: 'critical',
       metadata: { seg_id: 'seg-4' },
+    },
+    no_detour: {
+      id: `evt-${Date.now()}`,
+      type: 'segment_blocked',
+      title: 'Simulated Single-Spine Blockage',
+      message: 'Primary corridor spine blocked. No alternate detour available.',
+      timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+      severity: 'critical',
+      metadata: { seg_id: 'seg-7' },
     },
     heavy_rain: {
       id: `evt-${Date.now()}`,
